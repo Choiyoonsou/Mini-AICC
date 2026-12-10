@@ -154,6 +154,32 @@ async function refreshAll() {
 
   cachedCalls = await (await fetch('/api/crm/calls')).json();
   renderTab();
+  await screenPop();
+}
+
+// Screen Pop: 상담원에게 연결된 통화(직통 호 또는 봇 이관 호)가 생기면 고객 정보를 자동으로 띄운다.
+// 봇이 아직 응대 중인 호는 상담원 화면을 바꾸지 않음. 진행 중에는 전사만 갱신(원장 재조회 없음)
+let poppedCallId = null;
+async function screenPop() {
+  const live = cachedCalls.find(c => c.STATUS === 'ACTIVE' && (c.CHANNEL !== 'BOT' || c.BOT_OUTCOME === 'HANDOFF'));
+  if (live && live.CALL_ID !== poppedCallId) {
+    poppedCallId = live.CALL_ID;
+    await selectCall(live.CALL_ID);
+    document.getElementById('selectedCall').textContent = `● 통화 중 ${live.CALLER} (${live.CALL_ID})`;
+  } else if (selectedCallId && selectedCallId === poppedCallId) {
+    await renderUtterances(selectedCallId);
+    if (!live) document.getElementById('selectedCall').textContent = `통화 종료 · CALL_ID=${selectedCallId}`;
+  }
+}
+
+async function renderUtterances(callId) {
+  const utts = await (await fetch('/api/crm/calls/' + encodeURIComponent(callId) + '/utterances')).json();
+  if (callId !== selectedCallId) return;
+  const box = document.getElementById('uttBox');
+  box.innerHTML = utts.length
+    ? utts.map(u => `<div class="utt ${u.ROLE}"><b>[${u.ROLE} ${u.T_START}s]</b> ${esc(u.TEXT_MASKED)} <span class="mono" style="color:#64748b">(${u.LATENCY_MS}ms)</span></div>`).join('')
+    : '저장된 발화가 없습니다.';
+  box.scrollTop = box.scrollHeight;
 }
 
 async function setAgentState(state) {
@@ -281,10 +307,7 @@ async function selectCall(callId) {
   document.getElementById('aiSum').innerHTML = esc(call.AI_SUMMARY || '-') +
     (call.SUMMARY_ENGINE ? ` <span class="badge ${String(call.SUMMARY_ENGINE).startsWith('LLM') ? 'b-blue' : ''}" style="${String(call.SUMMARY_ENGINE).startsWith('LLM') ? '' : 'background:#e2e8f0;color:#475569'}">${esc(call.SUMMARY_ENGINE)}${call.SUMMARY_MS ? ' ' + (call.SUMMARY_MS / 1000).toFixed(1) + 's' : ''}</span>` : '');
 
-  const utts = await (await fetch('/api/crm/calls/' + encodeURIComponent(callId) + '/utterances')).json();
-  document.getElementById('uttBox').innerHTML = utts.length
-    ? utts.map(u => `<div class="utt ${u.ROLE}"><b>[${u.ROLE} ${u.T_START}s]</b> ${esc(u.TEXT_MASKED)} <span class="mono" style="color:#64748b">(${u.LATENCY_MS}ms)</span></div>`).join('')
-    : '저장된 발화가 없습니다.';
+  await renderUtterances(callId);
 
   if (call.RECORDING_PATH) {
     document.getElementById('audioPlayer').src = '/api/recordings/' + encodeURIComponent(callId) + '/play?actor=agent1';
@@ -334,8 +357,8 @@ async function renderTab() {
 const qs = new URLSearchParams(location.search);
 if (qs.get('tab')) showTab(qs.get('tab'));
 if (qs.get('phone')) document.getElementById('phoneInput').value = qs.get('phone');
-refreshAll().then(() => { if (qs.get('call')) selectCall(qs.get('call')); else lookupCustomer(); });
-setInterval(refreshAll, 5000);
+refreshAll().then(() => { if (qs.get('call')) selectCall(qs.get('call')); else if (!poppedCallId) lookupCustomer(); });
+setInterval(refreshAll, 3000);
 </script>
 </body>
 </html>
