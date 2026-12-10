@@ -1,4 +1,4 @@
-# Day 7 — Agent AICC: AI 보이스봇 + 부서별 상담원 연결
+# Day 7 — Agentic AICC: AI 보이스봇 + 부서별 상담원 연결
 
 가상 통신사 "윤수텔레콤" 114. AI 가 먼저 받아 처리하고, 못 하면 맥락과 함께 해당 부서로 연결한다.
 화면: http://localhost:8110 (고객 전화 + 실시간 호 흐름도), http://localhost:8090 (상담원)

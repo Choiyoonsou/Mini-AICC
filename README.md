@@ -1,16 +1,34 @@
-# mini AICC
+# mini Agentic AICC
 
-통신사 착신 호가 **SBC → PBX(이중화)/IVR → 상담원** 으로 연결되고, 통화 음성을 **실시간 STT** 로 변환하는
-AICC 축소판. 운영 관점(모니터링, 장애 분석, 용량 산정, 이중화, 자동화)까지 다룬다.
+**Agentic AICC(AI 컨택센터) 축소판.** AI 상담원이 전화를 먼저 받아 업무 위험도를 판단하고,
+**금전·본인정보는 고정 시나리오 / 단순 안내는 LLM 에이전트 / 나머지는 담당 부서 상담원**으로 나눠 처리한다.
+SBC·PBX 통화 경로부터 실시간 STT, CTI/CRM, 레거시 원장, 모니터링·장애 훈련까지 컨택센터 전 구간을 직접 구성했다.
+
+![실시간 호 흐름](docs/images/voicebot_flow.png)
+
+```mermaid
+flowchart LR
+  C["고객<br/>브라우저 · 휴대폰"] --> SBC["SBC<br/>Kamailio · rtpengine"] --> PBX["PBX 이중화<br/>Asterisk"]
+  PBX --> O{"오케스트레이터<br/>업무 위험도 판정"}
+  O -->|"금전 · 본인정보"| S["고정 시나리오"]
+  O -->|"단순 안내"| A["LLM 에이전트<br/>자료 근거 + 답변 검증"]
+  O -->|"해지 · 장애 · 분실 · 환불"| H["부서별 상담원"]
+  S --> CRM["CTI/CRM<br/>Java · Oracle · C 레거시"]
+  H -->|"대화 맥락 전달"| CRM
+  H --> STT["실시간 STT<br/>개인정보 마스킹"] --> CRM
+```
+
+- **LLM 에 맡기지 않는 것을 먼저 정했다**: 금전 단어가 있으면 LLM 판단보다 앞선 규칙이 차단하고, 시나리오가 없으면 사람에게 넘긴다
+- **LLM 답변은 검증 후 말한다**: 금액, 자료에 없는 숫자, 처리 약속이 섞이면 버리고 검수된 원문을 읽는다
+- **전부 로컬에서 동작한다**: STT·LLM·TTS 모두 CPU, 통화 내용을 외부 API 로 보내지 않음
 
 ## 웹 화면 (데모는 브라우저 하나로)
 
 | 화면 | 주소 | 내용 |
 |---|---|---|
-| **데모 콘솔** | http://localhost:8000 | 실시간 구성도, 시나리오 버튼(통화 발신·장애 주입·복구), 알람, 이벤트 로그 + 아래 두 화면을 탭으로 통합 |
+| **Agentic AICC (메인)** | http://localhost:8110 | 브라우저 전화(마이크 / 녹음 시나리오 A~G), 실시간 호 흐름도, 턴별 응답 지연 + 아래 화면을 탭으로 통합 |
+| 데모 콘솔 | http://localhost:8000 | 실시간 구성도, 시나리오 버튼(통화 발신·장애 주입·복구), 알람, 이벤트 로그 + 아래 두 화면을 탭으로 통합 |
 | 상담원 화면 | http://localhost:8080 | 고객/상담원 실시간 전사, 개인정보 마스킹 표시 |
-| **고객센터 114 · AI 상담** | http://localhost:8110 | 브라우저 마이크(WebRTC)로 실제 통화 또는 녹음 시나리오 A/B/C, 실시간 호 흐름도, 턴별 응답 지연 |
-| **AI 보이스봇 114** | http://localhost:8110 | 브라우저 전화(마이크/녹음 시나리오) → 금전은 고정 시나리오 / 단순 안내는 AI 에이전트 / 나머지는 부서별 상담원, 실시간 호 흐름도 |
 | 통합 상담 CRM | http://localhost:8090 | Java/Oracle: Screen Pop 고객원장, CTI 상태, 상담이력·LLM 요약, 암호화 녹취 청취, 감사로그, 실행계획 비교, **차세대 전환 관리**(LEGACY→SHADOW→NEXTGEN, 게이트, 대사, 전문 원문) |
 | 운영 대시보드 | http://localhost:3000 | Grafana: PBX 상태, 착신 분배, STT 지연/대기열, CPU, 알람, 로그 |
 | 알람 규칙 | http://localhost:9091/alerts | Prometheus 알람 22종 |
@@ -29,7 +47,10 @@ AICC 축소판. 운영 관점(모니터링, 장애 분석, 용량 산정, 이중
 | crm-api | CTI/CRM API: STT 이벤트 수신, Screen Pop, 상담이력, 녹취 AES-256-GCM 암호화·청취 통제 | Java 21, Spring Boot 3.3, JdbcTemplate |
 | oracle | 상담이력·발화·고객원장·감사로그(append-only), 전환 모드 | Oracle Database 23ai Free |
 | legacy-billing | 레거시 영업전산망 (TCP 128B/256B 고정길이 전문, 고정길이 레코드 원장 파일) | C (pthread, POSIX socket) |
-| ollama | 통화 후 상담 요약 + 보이스봇 의도 분류·안내 답변 (모델 준비: `docker exec ollama ollama pull exaone3.5:2.4b`) | qwen2.5 0.5B(요약) · EXAONE 3.5 2.4B(봇), CPU 4코어 |
+| ollama | 통화 후 상담 요약 + 보이스봇 의도 분류·안내 답변 | qwen2.5 0.5B(요약) · EXAONE 3.5 2.4B(봇), CPU 4코어 |
+| voicebot | AI 상담원: 오케스트레이터, 시나리오·에이전트·이관, 말 끊기(barge-in), DTMF 본인확인 | Python, ARI ExternalMedia, webrtcvad |
+| tts | 오프라인 한국어 음성 합성 | VITS (ONNX, CPU) |
+| sbc-lan | 휴대폰(Linphone) 전용 입구, 기본 꺼짐 (`scripts/linphone.sh`) | Kamailio, rtpengine |
 | console | 데모 콘솔 (Docker API 로 시나리오 실행) | Python aiohttp |
 
 ## 실행
@@ -39,11 +60,18 @@ printf 'ORACLE_PASSWORD=%s\nAICC_DB_PASSWORD=%s\nRECORDING_AES_KEY=%s\n' \
   "Sys$(openssl rand -hex 8)" "Aicc$(openssl rand -hex 8)" "$(openssl rand -base64 32)" > .env && chmod 600 .env
 docker compose up -d --build
 ./scripts/gen_audio.sh                 # 상담 대화 TTS 음원 생성 (최초 1회)
-# -> http://localhost:8000
+docker exec ollama ollama pull qwen2.5:0.5b      # 통화 요약 (최초 1회)
+docker exec ollama ollama pull exaone3.5:2.4b    # AI 상담원 (최초 1회)
+# -> http://localhost:8110
 ```
 
 ## CLI
 ```bash
+docker build -t aicc-e2e - <<< $'FROM mcr.microsoft.com/playwright/python:v1.49.0-jammy\nRUN pip install -q playwright==1.49.0'   # 최초 1회
+docker run --rm --network host -v $PWD/scripts:/s aicc-e2e python /s/bot_e2e.py A   # AI 상담 E2E (A~G, 실제 수신 음성까지 검사)
+docker exec voicebot python -m voicebot.route_eval   # 오케스트레이터 분기 평가
+./scripts/linphone.sh up|info|down     # 휴대폰으로 걸기
+
 ./scripts/call.sh                      # 1콜 (상담 대화 76초)
 CPS=4 ./scripts/call.sh 4 4            # 동시 4콜
 python3 scripts/aicc_check.py          # 일일 점검 (종료코드 0/1/2 = OK/WARN/CRIT)
@@ -89,6 +117,5 @@ source .env && docker exec -it oracle sqlplus AICC/$AICC_DB_PASSWORD@FREEPDB1
 - [x] Day 3 — PBX 이중화, 관측성(Prometheus/Grafana/Loki), 용량 산정, 장애 훈련, 운영 자동화, 데모 콘솔 → [docs/day3.md](docs/day3.md)
 - [x] Day 4 — Java Spring CTI/CRM + Oracle, STT 연동(비동기·장애 격리), 녹취 암호화·접근 통제·감사, 인덱스 튜닝, CRM 장애 훈련/재적재 → [docs/day4.md](docs/day4.md)
 - [x] Day 5 — C 레거시 전문 데몬, Strangler Fig 전환(SHADOW·게이트·대사·롤백), 레거시 장애 훈련(서킷브레이커), CPU LLM 요약(모델 평가·환각 검증·STT 부하 연동) → [docs/day5.md](docs/day5.md)
-- [x] Day 7 — Agent AICC: 114 AI 보이스봇(WebRTC→SBC→PBX→봇), 오프라인 TTS·봇 전용 ASR·규칙+LLM 의도, DTMF 본인확인·카드변경, 부서별 상담원 연결(ACD)+맥락 Screen Pop, 실시간 흐름도 → [docs/day7.md](docs/day7.md)
 - [x] Day 6 — kind K8s 배포(crm-api), 무중단 롤링(preStop·graceful 유무 2.5%→0%), 장애 릴리스 자동 롤백, startupProbe 로 설정오류 차단(34%→0%), CI(GitHub Actions + 로컬 러너) → [docs/day6.md](docs/day6.md)
 - [x] Day 7 — AI 보이스봇(WebRTC·오프라인 TTS·의도 분류·DTMF 본인확인), 부서별 상담원 연결, 실시간 호 흐름도 → [docs/day7.md](docs/day7.md)
