@@ -18,6 +18,8 @@ scrape_configs:
       - { targets: ["10.10.2.31:8088"], labels: { pbx: pbx2 } }
   - job_name: stt
     static_configs: [{ targets: ["10.10.2.40:8080"] }]
+  - job_name: voicebot                    # Day 7 AI 보이스봇: 응답 지연·처리 결과(자동해결/이관)·NLU 엔진
+    static_configs: [{ targets: ["10.10.2.45:8110"] }]
   - job_name: crm-api                     # Spring Boot Actuator (Micrometer)
     metrics_path: /actuator/prometheus
     static_configs: [{ targets: ["10.10.2.72:8090"] }]

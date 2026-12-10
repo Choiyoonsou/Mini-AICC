@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: syntax (stt / console / scripts)
-        run: python3 -m compileall -q stt/app stt/tools console scripts
+        run: python3 -m compileall -q stt/app stt/tools console scripts voicebot tts
 
   k8s-manifest:
     runs-on: ubuntu-latest

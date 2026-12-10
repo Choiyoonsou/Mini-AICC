@@ -34,7 +34,8 @@
     .full { grid-column: 1 / -1; }
     input, select { padding:5px 8px; border:1px solid #94a3b8; border-radius:4px; font-size:12px; }
     .mono { font-family: ui-monospace, monospace; font-size:11.5px; }
-  </style>
+  .utt.bot { background:#eef3fc; border-left:3px solid #2f6fdb; }
+</style>
 </head>
 <body>
 <header>
@@ -271,6 +272,12 @@ async function selectCall(callId) {
   lookupCustomer();
   document.getElementById('aiIntent').textContent = call.INTENT || '-';
   document.getElementById('aiRec').textContent = call.AI_RECOMMEND || '-';
+  if (call.CHANNEL === 'BOT') {
+    // 봇 이관 맥락: 상담원이 고객에게 같은 질문(본인확인·문의 내용)을 반복하지 않도록
+    document.getElementById('aiRec').innerHTML = `<span style="display:block;padding:6px 8px;background:#fff8ec;border:1px solid #f0c27a;border-radius:6px">` +
+      `${call.BOT_OUTCOME === 'HANDOFF' ? '🤖→👤 AI봇 이관' : '🤖 AI봇 처리'} · 본인확인 ${call.BOT_VERIFIED === 'Y' ? '✅ 완료' : '미완료'} · ${call.BOT_TURNS || 0}턴 ` +
+      `${call.HANDOFF_REASON ? '· 사유 <code>' + esc(call.HANDOFF_REASON) + '</code>' : ''}<br>${esc(call.AI_RECOMMEND || '')}</span>`;
+  }
   document.getElementById('aiSum').innerHTML = esc(call.AI_SUMMARY || '-') +
     (call.SUMMARY_ENGINE ? ` <span class="badge ${String(call.SUMMARY_ENGINE).startsWith('LLM') ? 'b-blue' : ''}" style="${String(call.SUMMARY_ENGINE).startsWith('LLM') ? '' : 'background:#e2e8f0;color:#475569'}">${esc(call.SUMMARY_ENGINE)}${call.SUMMARY_MS ? ' ' + (call.SUMMARY_MS / 1000).toFixed(1) + 's' : ''}</span>` : '');
 
@@ -290,11 +297,19 @@ function showTab(t) {
   renderTab();
 }
 
+// AI 보이스봇(114) 호: 자동 해결 / 상담원 이관(부서 상담원) 표시
+function botBadge(c) {
+  if (c.CHANNEL !== 'BOT') return '<span style="color:#64748b">상담원</span>';
+  if (c.BOT_OUTCOME === 'RESOLVED') return '<span class="badge b-blue">🤖 봇 자동해결</span>';
+  if (c.BOT_OUTCOME === 'HANDOFF') return `<span class="badge" style="background:#fff3df;color:#b26a00">🤖→👤 ${esc(c.AGENT_ID || '')}</span>`;
+  return `<span class="badge" style="background:#e2e8f0;color:#475569">🤖 ${esc(c.BOT_OUTCOME || '진행중')}</span>`;
+}
+
 async function renderTab() {
   const el = document.getElementById('tabContent');
   if (currentTab === 'calls') {
-    el.innerHTML = `<table><thead><tr><th>CALL_ID</th><th>PBX</th><th>발신번호</th><th>상태</th><th>통화(초)</th><th>AI 의도</th><th>PII 마스킹</th><th>암호화</th><th>요약 엔진</th><th>AI 요약</th></tr></thead><tbody>` +
-      cachedCalls.map(c => `<tr onclick="selectCall('${c.CALL_ID}')"><td class="mono">${c.CALL_ID}</td><td>${c.PBX_NODE}</td><td>${c.CALLER}</td><td>${c.STATUS}</td><td>${c.DURATION_SEC ?? 0}</td><td>${c.INTENT || '-'}</td><td>${c.PII_MASKED_CNT}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
+    el.innerHTML = `<table><thead><tr><th>CALL_ID</th><th>PBX</th><th>발신번호</th><th>채널</th><th>상태</th><th>통화(초)</th><th>AI 의도</th><th>PII 마스킹</th><th>암호화</th><th>요약 엔진</th><th>AI 요약</th></tr></thead><tbody>` +
+      cachedCalls.map(c => `<tr onclick="selectCall('${c.CALL_ID}')"><td class="mono">${c.CALL_ID}</td><td>${c.PBX_NODE}</td><td>${c.CALLER}</td><td>${botBadge(c)}</td><td>${c.STATUS}</td><td>${c.DURATION_SEC ?? 0}</td><td>${c.INTENT || '-'}</td><td>${c.PII_MASKED_CNT}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'mig') {
     const rows = await (await fetch('/api/crm/migration-logs')).json();

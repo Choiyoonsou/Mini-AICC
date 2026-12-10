@@ -31,6 +31,10 @@ WHISPER_THREADS = _env("WHISPER_THREADS", 4, int)      # 워커 1개당 CPU 스�
 ASR_WORKERS = _env("ASR_WORKERS", 2, int)              # 동시 인식 작업 수
 ASR_BEAM = _env("ASR_BEAM", 1, int)
 ASR_PROMPT = _env("ASR_PROMPT", "")                    # 도메인 용어 힌트 (예: "고객센터 요금 로밍 자동이체")
+# 보이스봇 대화용 별도 모델 (짧은 명령형 발화, 응답 속도 우선). 비우면 상담 전사 모델 공용
+BOT_WHISPER_MODEL = _env("BOT_WHISPER_MODEL", "base")
+BOT_WHISPER_THREADS = _env("BOT_WHISPER_THREADS", 4, int)
+BOT_ASR_BEAM = _env("BOT_ASR_BEAM", 5, int)            # base 는 빔 1 에서 "토요일"->"투휴 1m" 오인식 (실측) -> 5
 MODEL_DIR = _env("MODEL_DIR", "/models")
 
 # VAD / 발화 끝점 검출

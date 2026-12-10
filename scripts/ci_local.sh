@@ -22,7 +22,7 @@ for i in $(seq 1 20); do (echo > /dev/tcp/127.0.0.1/17000) 2>/dev/null && break;
 python3 legacy-billing/test_protocol.py 127.0.0.1 17000
 
 step "python syntax"
-python3 -m compileall -q stt/app stt/tools console scripts && echo "syntax OK"
+python3 -m compileall -q stt/app stt/tools console scripts voicebot tts && echo "syntax OK"
 
 step "k8s manifest (server dry-run)"
 kubectl --context kind-aicc apply --dry-run=server -f k8s/namespace.yaml -f k8s/configmap.yaml -f k8s/crm-api.yaml

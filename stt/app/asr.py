@@ -19,30 +19,34 @@ HALLUCINATIONS = (
 
 
 class Asr:
-    def __init__(self):
+    def __init__(self, model=None, workers=None, threads=None, name="assist"):
+        # name: assist = 상담 전사(정확도 우선, small) / bot = 보이스봇 대화(응답 속도 우선, base)
+        self.name = name
+        self.model_name = model or config.WHISPER_MODEL
+        self.workers = workers or config.ASR_WORKERS
+        self.threads = threads or config.WHISPER_THREADS
         self.model = None
-        self.pool = ThreadPoolExecutor(max_workers=config.ASR_WORKERS, thread_name_prefix="asr")
+        self.pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix=f"asr-{name}")
         self.ready = False
 
     async def load(self):
         t = time.time()
-        log.info("loading whisper model=%s compute=%s workers=%d threads=%d",
-                 config.WHISPER_MODEL, config.WHISPER_COMPUTE, config.ASR_WORKERS,
-                 config.WHISPER_THREADS)
+        log.info("loading whisper[%s] model=%s compute=%s workers=%d threads=%d", self.name,
+                 self.model_name, config.WHISPER_COMPUTE, self.workers, self.threads)
         self.model = await asyncio.get_running_loop().run_in_executor(
             None, lambda: WhisperModel(
-                config.WHISPER_MODEL, device="cpu", compute_type=config.WHISPER_COMPUTE,
-                cpu_threads=config.WHISPER_THREADS, num_workers=config.ASR_WORKERS,
+                self.model_name, device="cpu", compute_type=config.WHISPER_COMPUTE,
+                cpu_threads=self.threads, num_workers=self.workers,
                 download_root=config.MODEL_DIR))
         # 워밍업 (첫 추론 지연 제거)
         await self.transcribe(np.zeros(16000, dtype=np.int16))
         self.ready = True
-        log.info("whisper ready in %.1fs", time.time() - t)
+        log.info("whisper[%s] ready in %.1fs", self.name, time.time() - t)
 
     def _run(self, pcm: np.ndarray):
         audio = pcm.astype(np.float32) / 32768.0
         segments, _ = self.model.transcribe(
-            audio, language="ko", beam_size=config.ASR_BEAM, temperature=0.0,
+            audio, language="ko", beam_size=config.BOT_ASR_BEAM if self.name == "bot" else config.ASR_BEAM, temperature=0.0,
             vad_filter=False, condition_on_previous_text=False, without_timestamps=True,
             initial_prompt=config.ASR_PROMPT or None)
         texts = []
@@ -60,7 +64,7 @@ class Asr:
         text = await asyncio.get_running_loop().run_in_executor(self.pool, self._run, pcm)
         proc = time.time() - t0
         dur = len(pcm) / 16000
-        if self.ready:
+        if self.ready and self.name == "assist":
             metrics.ASR_PROC.observe(proc)
             metrics.RTF.observe(proc / max(dur, 0.01))
         if any(h in text for h in HALLUCINATIONS):

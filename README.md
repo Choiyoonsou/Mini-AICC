@@ -9,6 +9,8 @@ AICC 축소판. 운영 관점(모니터링, 장애 분석, 용량 산정, 이중
 |---|---|---|
 | **데모 콘솔** | http://localhost:8000 | 실시간 구성도, 시나리오 버튼(통화 발신·장애 주입·복구), 알람, 이벤트 로그 + 아래 두 화면을 탭으로 통합 |
 | 상담원 화면 | http://localhost:8080 | 고객/상담원 실시간 전사, 개인정보 마스킹 표시 |
+| **고객센터 114 · AI 상담** | http://localhost:8110 | 브라우저 마이크(WebRTC)로 실제 통화 또는 녹음 시나리오 A/B/C, 실시간 호 흐름도, 턴별 응답 지연 |
+| **AI 보이스봇 114** | http://localhost:8110 | 브라우저 전화(마이크/녹음 시나리오) → 금전은 고정 시나리오 / 단순 안내는 AI 에이전트 / 나머지는 부서별 상담원, 실시간 호 흐름도 |
 | 통합 상담 CRM | http://localhost:8090 | Java/Oracle: Screen Pop 고객원장, CTI 상태, 상담이력·LLM 요약, 암호화 녹취 청취, 감사로그, 실행계획 비교, **차세대 전환 관리**(LEGACY→SHADOW→NEXTGEN, 게이트, 대사, 전문 원문) |
 | 운영 대시보드 | http://localhost:3000 | Grafana: PBX 상태, 착신 분배, STT 지연/대기열, CPU, 알람, 로그 |
 | 알람 규칙 | http://localhost:9091/alerts | Prometheus 알람 22종 |
@@ -27,7 +29,7 @@ AICC 축소판. 운영 관점(모니터링, 장애 분석, 용량 산정, 이중
 | crm-api | CTI/CRM API: STT 이벤트 수신, Screen Pop, 상담이력, 녹취 AES-256-GCM 암호화·청취 통제 | Java 21, Spring Boot 3.3, JdbcTemplate |
 | oracle | 상담이력·발화·고객원장·감사로그(append-only), 전환 모드 | Oracle Database 23ai Free |
 | legacy-billing | 레거시 영업전산망 (TCP 128B/256B 고정길이 전문, 고정길이 레코드 원장 파일) | C (pthread, POSIX socket) |
-| ollama | 통화 종료 후 상담 요약 (구조화 추출 + 검증, STT 부하 연동 지연 실행) | qwen2.5 0.5B, CPU 2코어 |
+| ollama | 통화 후 상담 요약 + 보이스봇 의도 분류·안내 답변 (모델 준비: `docker exec ollama ollama pull exaone3.5:2.4b`) | qwen2.5 0.5B(요약) · EXAONE 3.5 2.4B(봇), CPU 4코어 |
 | console | 데모 콘솔 (Docker API 로 시나리오 실행) | Python aiohttp |
 
 ## 실행
@@ -87,4 +89,6 @@ source .env && docker exec -it oracle sqlplus AICC/$AICC_DB_PASSWORD@FREEPDB1
 - [x] Day 3 — PBX 이중화, 관측성(Prometheus/Grafana/Loki), 용량 산정, 장애 훈련, 운영 자동화, 데모 콘솔 → [docs/day3.md](docs/day3.md)
 - [x] Day 4 — Java Spring CTI/CRM + Oracle, STT 연동(비동기·장애 격리), 녹취 암호화·접근 통제·감사, 인덱스 튜닝, CRM 장애 훈련/재적재 → [docs/day4.md](docs/day4.md)
 - [x] Day 5 — C 레거시 전문 데몬, Strangler Fig 전환(SHADOW·게이트·대사·롤백), 레거시 장애 훈련(서킷브레이커), CPU LLM 요약(모델 평가·환각 검증·STT 부하 연동) → [docs/day5.md](docs/day5.md)
+- [x] Day 7 — Agent AICC: 114 AI 보이스봇(WebRTC→SBC→PBX→봇), 오프라인 TTS·봇 전용 ASR·규칙+LLM 의도, DTMF 본인확인·카드변경, 부서별 상담원 연결(ACD)+맥락 Screen Pop, 실시간 흐름도 → [docs/day7.md](docs/day7.md)
 - [x] Day 6 — kind K8s 배포(crm-api), 무중단 롤링(preStop·graceful 유무 2.5%→0%), 장애 릴리스 자동 롤백, startupProbe 로 설정오류 차단(34%→0%), CI(GitHub Actions + 로컬 러너) → [docs/day6.md](docs/day6.md)
+- [x] Day 7 — AI 보이스봇(WebRTC·오프라인 TTS·의도 분류·DTMF 본인확인), 부서별 상담원 연결, 실시간 호 흐름도 → [docs/day7.md](docs/day7.md)

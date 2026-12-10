@@ -1,7 +1,7 @@
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        kamailio kamailio-extra-modules \
+        kamailio kamailio-extra-modules kamailio-websocket-modules \
         sngrep tcpdump tshark iproute2 iputils-ping \
     && rm -rf /var/lib/apt/lists/*
 # -DD: 포그라운드, -E: 로그를 stderr 로 (docker logs 로 확인)

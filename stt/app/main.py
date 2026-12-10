@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 from aiohttp import web, WSMsgType
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
@@ -84,6 +85,8 @@ class Stream:
 class SttApp:
     def __init__(self):
         self.asr = Asr()
+        self.bot_asr = Asr(config.BOT_WHISPER_MODEL, workers=1, threads=config.BOT_WHISPER_THREADS, name="bot") \
+            if config.BOT_WHISPER_MODEL else self.asr
         self.rtp = RtpReceiver()
         # PBX 노드별 ARI 클라이언트 (Active-Active PBX: 채널이 있는 PBX 에 snoop 해야 함)
         self.aris = {node: Ari(node, url, config.ARI_USER, config.ARI_PASS, config.ARI_APP,
@@ -127,7 +130,7 @@ class SttApp:
                 asyncio.create_task(self.start_fork(call, role, f[key], ari))
         await self.broadcast({"type": "call_start", "call": call.summary()})
         crm.emit("call-start", {"call_id": call_id, "sip_call_id": call.sip_call_id,
-                                "caller": call.caller, "pbx_node": node, "agent_id": "agent1",
+                                "caller": call.caller, "pbx_node": node, "agent_id": f.get("agent_id") or "agent1",
                                 "started": call.started})
         return web.Response(text=f"OK {call_id}", status=202)
 
@@ -303,6 +306,26 @@ class SttApp:
         self.clients.discard(ws)
         return ws
 
+    async def handle_asr(self, req: web.Request):
+        """공용 인식 API (보이스봇 등 다른 서비스용). 본문 = PCM 16bit LE mono 16kHz.
+        같은 Whisper 모델·워커 풀을 공유 -> 모델을 서비스마다 따로 띄우지 않음(메모리).
+        원문은 이 서버 밖으로 내보내지 않는다는 원칙 유지: 마스킹본 + PII 태그만 반환."""
+        asr = self.bot_asr if req.query.get("profile", "bot") == "bot" else self.asr
+        if not asr.ready:
+            return web.json_response({"error": "asr not ready"}, status=503)
+        body = await req.read()
+        if len(body) < 3200 or len(body) > 16000 * 2 * 30:          # 0.1s ~ 30s
+            return web.json_response({"error": "bad audio length"}, status=400)
+        pcm = np.frombuffer(body, dtype="<i2").astype(np.int16)
+        metrics.QUEUE.inc()
+        try:
+            text, proc = await asr.transcribe(pcm)
+        finally:
+            metrics.QUEUE.dec()
+        masked, found = pii.mask(text) if text else ("", [])
+        return web.json_response({"text": masked, "pii": found, "asr_ms": int(proc * 1000),
+                                  "audio_ms": int(len(pcm) / 16), "model": asr.model_name})
+
     async def handle_health(self, _):
         ari = {n: a.connected for n, a in self.aris.items()}
         ok = self.asr.ready and any(ari.values())      # PBX 1대라도 연결되어 있으면 서비스 가능
@@ -351,6 +374,7 @@ class SttApp:
             web.get("/", self.handle_index),
             web.get("/ws", self.handle_ws),
             web.post("/api/fork", self.handle_fork),
+            web.post("/api/asr", self.handle_asr),
             web.get("/api/calls", self.handle_calls),
             web.get("/healthz", self.handle_health),
             web.get("/metrics", self.handle_metrics),
@@ -365,6 +389,8 @@ class SttApp:
         for ari in self.aris.values():
             await ari.start()
         await self.asr.load()
+        if self.bot_asr is not self.asr:
+            await self.bot_asr.load()
         await asyncio.Event().wait()
 
 

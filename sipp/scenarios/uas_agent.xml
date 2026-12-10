@@ -3,11 +3,21 @@
 
 <!--
   상담원 단말: PBX 로부터 호를 받아 1초 링 후 응답,
-  /audio/agent.wav 를 RTP 로 송출하고 BYE 를 기다린다.
+  부서별 대사(/audio/agent-*.wav)를 RTP 로 송출하고 BYE 를 기다린다.
 -->
 <scenario name="agent_uas">
 
-  <recv request="INVITE" crlf="true" />
+  <!-- 봇 이관 호는 sip:bot-<대사키>@ 로 들어온다 -> 부서별 대사 선택 (그 외 = 기존 agent.wav) -->
+  <recv request="INVITE" crlf="true">
+    <action>
+      <ereg regexp="sip:bot-billing@" search_in="msg" assign_to="1" />
+      <ereg regexp="sip:bot-outage@" search_in="msg" assign_to="2" />
+      <ereg regexp="sip:bot-lost@" search_in="msg" assign_to="3" />
+      <ereg regexp="sip:bot-retention@" search_in="msg" assign_to="4" />
+      <ereg regexp="sip:bot-vip@" search_in="msg" assign_to="5" />
+      <ereg regexp="sip:bot-general@" search_in="msg" assign_to="6" />
+    </action>
+  </recv>
 
   <send>
     <![CDATA[
@@ -54,12 +64,27 @@
 
   <recv request="ACK" rtd="true" crlf="true" />
 
-  <!-- 상담원 음성 송출 -->
-  <nop>
-    <action>
-      <exec rtp_stream="/audio/agent.wav,1,0" />
-    </action>
-  </nop>
+  <!-- 상담원 음성 송출 (대사키별) -->
+  <nop next="10" test="1" />
+  <nop next="11" test="2" />
+  <nop next="12" test="3" />
+  <nop next="13" test="4" />
+  <nop next="14" test="5" />
+  <nop next="15" test="6" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent.wav,1,0" /></action></nop>
+  <label id="10" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-billing.wav,1,0" /></action></nop>
+  <label id="11" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-outage.wav,1,0" /></action></nop>
+  <label id="12" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-lost.wav,1,0" /></action></nop>
+  <label id="13" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-retention.wav,1,0" /></action></nop>
+  <label id="14" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-vip.wav,1,0" /></action></nop>
+  <label id="15" />
+  <nop next="99"><action><exec rtp_stream="/audio/agent-general.wav,1,0" /></action></nop>
+  <label id="99" />
 
   <recv request="BYE" />
 

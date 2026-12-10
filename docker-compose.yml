@@ -49,6 +49,33 @@ services:
     network_mode: "service:sbc"
     restart: unless-stopped
 
+  # ---------------- 휴대폰(Linphone) 전용 입구 (Day 7, 기본 꺼짐: scripts/linphone.sh up) ----------------
+  sbc-lan:
+    build: ./sbc
+    image: mini-aicc-sbc-lan
+    container_name: sbc-lan
+    profiles: ["linphone"]
+    environment:
+      LAN_IP: ${LAN_IP:-127.0.0.1}
+      SIP_USER: ${LINPHONE_USER:-disabled}
+      SIP_PASS: ${LINPHONE_PASS:-}
+    volumes:
+      - ./sbc-lan/kamailio.cfg:/etc/kamailio/kamailio.cfg:ro
+    ports:                                         # 와이파이 IP 에만 바인딩
+      - "${LAN_IP:-127.0.0.1}:5070:5070/udp"
+      - "${LAN_IP:-127.0.0.1}:40000-40023:40000-40023/udp"
+    networks:
+      carrier_net: { ipv4_address: 10.10.1.30 }
+
+  rtpengine-lan:
+    build: ./rtpengine
+    image: mini-aicc-rtpengine-lan
+    container_name: rtpengine-lan
+    profiles: ["linphone"]
+    command: ["rtpengine", "--table=-1", "--interface=lan/10.10.1.30!${LAN_IP:-127.0.0.1}", "--interface=core/10.10.1.30",
+              "--listen-ng=127.0.0.1:2223", "--port-min=40000", "--port-max=40023", "--timeout=60", "--foreground", "--log-stderr", "--log-level=5"]
+    network_mode: "service:sbc-lan"
+
   # ---------------- PBX / IVR (Asterisk) ----------------
   pbx:
     <<: *pbx
@@ -92,7 +119,7 @@ services:
       ASR_WORKERS: ${ASR_WORKERS:-2}
       WHISPER_THREADS: ${WHISPER_THREADS:-4}
       ASR_BEAM: ${ASR_BEAM:-1}
-      ASR_PROMPT: ${ASR_PROMPT-미니통신 고객센터 상담. 요금, 데이터 로밍, 자동이체 카드 변경.}   # 도메인 용어 힌트 (CER 1.6%→1.1%, docs/day3.md)
+      ASR_PROMPT: ${ASR_PROMPT-윤수텔레콤 고객센터 상담. 요금, 데이터 로밍, 자동이체 카드 변경.}   # 도메인 용어 힌트 (CER 1.6%→1.1%, docs/day3.md)
       STORE_RAW_TEXT: ${STORE_RAW_TEXT:-0}
       ARI_NODES: pbx1=http://10.10.2.30:8088,pbx2=http://10.10.2.31:8088
       CRM_URL: ${CRM_URL-http://10.10.2.72:8090}   # Java CTI/CRM 웹훅 (비우면 연동 off)
@@ -104,7 +131,7 @@ services:
       - ./recordings:/recordings       # 녹취(WAV) + 전사(JSON)
       - ./sipp/audio:/audio            # TTS 음원 생성 출력
     ports:
-      - "8080:8080"                    # 상담원 화면 http://localhost:8080
+      - "127.0.0.1:8080:8080"                    # 상담원 화면 http://localhost:8080
     networks:
       core_net: { ipv4_address: 10.10.2.40 }
     restart: unless-stopped
@@ -151,7 +178,7 @@ services:
     volumes:
       - ./console:/srv/console:ro
       - /var/run/docker.sock:/var/run/docker.sock   # 컨테이너 제어 (로컬 데모 전용: 호스트 root 권한과 동일)
-    ports: ["8000:8000"]                 # http://localhost:8000
+    ports: ["127.0.0.1:8000:8000"]                 # http://localhost:8000
     networks:
       core_net: { ipv4_address: 10.10.2.65 }
     restart: unless-stopped
@@ -163,7 +190,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=3d", "--web.enable-lifecycle"]
     volumes:
       - ./monitoring/prometheus:/etc/prometheus:ro
-    ports: ["9091:9090"]                 # 호스트 9090 은 사용 중
+    ports: ["127.0.0.1:9091:9090"]                 # 호스트 9090 은 사용 중
     networks:
       core_net: { ipv4_address: 10.10.2.60 }
     restart: unless-stopped
@@ -181,7 +208,7 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     networks:
       core_net: { ipv4_address: 10.10.2.61 }
     restart: unless-stopped
@@ -258,19 +285,58 @@ services:
       core_net: { ipv4_address: 10.10.2.71 }
     restart: unless-stopped
 
-  ollama:                                          # 로컬 LLM (통화 종료 후 상담 요약 전용, 실시간 경로 아님)
+  ollama:                                          # 로컬 LLM (통화 후 요약 0.5B + 보이스봇 의도·안내 답변 2.4B)
     image: ollama/ollama:0.5.7
     container_name: ollama
-    cpus: 2                                        # 상한: 최대 2코어
+    cpus: 4                                        # 상한 4코어 = LLM_THREADS 와 일치시킬 것 (불일치 시 스레드끼리 대기 -> 4 tok/s, 실측)
     cpu_shares: 128                                # 우선순위: 경합 시 STT(기본 1024) 대비 1/8 가중치. 실시간 > 배치
-    mem_limit: 2g
+    mem_limit: 4g
     environment:
-      OLLAMA_NUM_PARALLEL: 1                       # 동시 1건 (나머지는 crm-api 큐에서 대기)
+      OLLAMA_NUM_PARALLEL: 2                       # 슬롯 2개: 봇의 분류/답변 프롬프트 캐시를 각각 유지 (1개면 번갈아 밀려나 매번 재평가 - 실측 8초+)
       OLLAMA_KEEP_ALIVE: 24h                       # 모델 상주 (매번 로딩 지연 방지)
     volumes:
       - ./models/ollama:/root/.ollama
     networks:
       core_net: { ipv4_address: 10.10.2.73 }
+    restart: unless-stopped
+
+  # ---------------- Agent AICC: AI 보이스봇 + 오프라인 TTS (Day 7) ----------------
+  tts:                                             # 한국어 VITS(ONNX) - 외부 호출 없음
+    build: ./tts
+    image: mini-aicc-tts
+    container_name: tts
+    environment:
+      TTS_THREADS: ${TTS_THREADS:-2}
+    cpus: 2
+    networks:
+      core_net: { ipv4_address: 10.10.2.46 }
+    restart: unless-stopped
+
+  voicebot:                                        # STT 이미지 재사용 (VAD·RTP·ARI 모듈 공유, Whisper 는 STT 의 /api/asr 공용)
+    image: mini-aicc-stt
+    container_name: voicebot
+    command: ["python", "-m", "voicebot.main"]
+    environment:
+      ARI_NODES: pbx1=http://10.10.2.30:8088,pbx2=http://10.10.2.31:8088
+      ARI_APP: voicebot
+      EXTERNAL_HOST: 10.10.2.45:4100
+      ASR_URL: http://10.10.2.40:8080/api/asr
+      TTS_URL: http://10.10.2.46:8100
+      CRM_URL: http://10.10.2.72:8090
+      LLM_URL: ${LLM_API_URL-http://10.10.2.73:11434}
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:0.5b}
+      NLU_MODEL: ${BOT_LLM_MODEL:-exaone3.5:2.4b}   # 의도 분류 + 안내 답변 (모델 하나로 통합, 한국어 특화 · Q4)
+      LLM_THREADS: "4"
+      VAD_END_SILENCE_MS: ${BOT_END_SILENCE_MS:-500}   # 봇 대화는 응답 속도가 중요 -> 상담 전사(600ms)보다 짧게
+      TZ: Asia/Seoul
+    volumes:
+      - ./stt/app:/srv/app:ro
+      - ./voicebot:/srv/voicebot:ro
+      - ./recordings:/recordings
+    ports:
+      - "127.0.0.1:8110:8110"                                # 고객 전화(브라우저) + 봇 대화 모니터 http://localhost:8110
+    networks:
+      core_net: { ipv4_address: 10.10.2.45 }
     restart: unless-stopped
 
   crm-api:
@@ -288,7 +354,7 @@ services:
       TZ: Asia/Seoul
     volumes:
       - ./recordings:/recordings                   # STT 와 같은 경로 -> 통화 종료 시 WAV 암호화
-    ports: ["8090:8090"]                           # 통합 상담원/CRM 콘솔 http://localhost:8090
+    ports: ["127.0.0.1:8090:8090"]                           # 통합 상담원/CRM 콘솔 http://localhost:8090
     depends_on:
       oracle: { condition: service_healthy }
     networks:

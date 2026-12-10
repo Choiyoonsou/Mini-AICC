@@ -51,7 +51,7 @@ def http_json(url):
 
 def check_containers():
     core = ["sbc", "rtpengine", "pbx", "pbx2", "stt", "agent"]
-    mon = ["oracle", "crm-api", "legacy-billing", "ollama", "prometheus", "grafana", "loki", "alloy", "cadvisor", "console"]
+    mon = ["oracle", "crm-api", "legacy-billing", "voicebot", "tts", "ollama", "prometheus", "grafana", "loki", "alloy", "cadvisor", "console"]
     _, out = sh("docker", "ps", "-a", "--format", "{{.Names}} {{.State}}")
     state = dict(l.split(" ", 1) for l in out.strip().splitlines() if " " in l)
     for c in core + mon:
@@ -104,6 +104,26 @@ def check_stt():
     for node, up in h["ari_connected"].items():
         add("STT", f"ARI {node}", OK if up else WARN, "연결" if up else "끊김 - 해당 PBX 통화 전사 불가")
     add("STT", "전사 중 스트림", OK, str(h["active_streams"]))
+
+
+def check_bot():
+    """Day 7 AI 보이스봇(114). 봇 장애 시 다이얼플랜이 상담원으로 직행하므로 WARN (통화 불가 아님)"""
+    h = http_json("http://localhost:8110/healthz")
+    if h is None:
+        add("보이스봇", "헬스", WARN, "응답 없음 - 114 호는 상담원 직행(Stasis 실패 분기)")
+        return
+    for node, up in h["ari_connected"].items():
+        add("보이스봇", f"ARI {node}", OK if up else WARN, "연결" if up else "끊김 - 해당 PBX 의 114 호는 상담원 직행")
+    add("보이스봇", "TTS 캐시(고정 안내문)", OK if h["tts_cache"] >= 10 else WARN, f"{h['tts_cache']}개")
+    t = http_json("http://10.10.2.46:8100/healthz")
+    add("보이스봇", "TTS 엔진", OK if t else WARN, t["engine"] if t else "응답 없음 - 캐시된 안내문만 재생 가능")
+    # 좀비 콜: 고객 단말이 BYE 없이 사라진 호 (rtp_timeout 30s 로 정리되어야 함)
+    for c in ("pbx", "pbx2"):
+        _, out = sh("docker", "exec", c, "asterisk", "-rx", "core show channels concise")
+        # concise 형식: Channel!Context!Exten!Prio!State!App!Data!CallerID!Acct!PeerAcct!AMA!Duration(초)!...
+        f = [l.split("!") for l in out.splitlines() if l.startswith("PJSIP/sbc")]
+        old = [x for x in f if len(x) > 11 and x[11].isdigit() and int(x[11]) > 1800]
+        add("보이스봇", f"{c} 장기 통화(30분+)", OK if not old else WARN, f"{len(old)}건" + (" - 좀비 콜 의심" if old else ""))
 
 
 def check_crm():
@@ -173,7 +193,7 @@ def check_storage():
 
 
 def main():
-    for f in (check_containers, check_sbc, check_pbx, check_stt, check_crm, check_fault_injection,
+    for f in (check_containers, check_sbc, check_pbx, check_stt, check_bot, check_crm, check_fault_injection,
               check_monitoring, check_storage):
         f()
     worst = 2 if any(r["status"] == CRIT for r in results) else 1 if any(r["status"] == WARN for r in results) else 0
