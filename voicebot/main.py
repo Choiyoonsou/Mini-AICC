@@ -772,7 +772,7 @@ class BotApp(asyncio.DatagramProtocol):
         asyncio.create_task(self.lookup(s))
         self.crm.emit("call-start", {"call_id": s.call_id, "sip_call_id": s.sip_call_id, "caller": caller,
                                      "pbx_node": node, "agent_id": "voicebot", "channel": "BOT", "started": s.started})
-        self.event(s, "start", caller=caller)
+        self.event(s, "start", caller=caller, sip=s.sip_call_id)
         await s.run()
         ACTIVE.set(len(self.sessions))
 

@@ -138,6 +138,7 @@ const SBC_WS = "ws://10.10.1.20:8088";      // SBC 외부 인터페이스 (WebSo
 const SBC_HOST = "10.10.1.20";
 const $ = id => document.getElementById(id);
 let ua = null, session = null, currentCall = null, scenarioRun = null, audioCtx = null;
+let dialing = false;
 let speakEndWaiters = [], handedOff = false, handoffSpoken = null;
 const responses = [];
 let track = "";
@@ -156,10 +157,12 @@ function showView(v) {
   document.querySelectorAll("#views iframe").forEach(f => f.style.display = f.id === "v-" + v ? "block" : "none");
 }
 $("tabs").onclick = e => { if (e.target.dataset.v) showView(e.target.dataset.v); };
-new MutationObserver(() => {                          // 다른 탭에서도 통화 상태가 보이게
-  const on = !$("hang").disabled;
-  $("callBadge").className = on ? "live" : ""; $("callBadge").textContent = on ? "● 통화 중 · " + $("flowState").textContent : "";
-}).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["disabled"] });
+// 다른 탭에서도 통화 상태가 보이게. (MutationObserver 로 body 를 감시하면 배지 변경이 다시 자신을 깨워
+// 무한 반복 -> 실제 Chrome 에서 페이지가 멈췄음. 주기 갱신으로 변경)
+setInterval(() => {
+  const on = !$("hang").disabled, t = on ? "● 통화 중 · " + $("flowState").textContent : "";
+  if ($("callBadge").textContent !== t) { $("callBadge").textContent = t; $("callBadge").className = on ? "live" : ""; }
+}, 500);
 
 // ---------------- 키패드 ----------------
 "123456789*0#".split("").forEach(d => {
@@ -185,6 +188,10 @@ function makeUA(caller) {
 }
 
 async function dial(mediaStream) {
+  dialing = true;
+  try { await dialInner(mediaStream); } finally { dialing = false; }
+}
+async function dialInner(mediaStream) {
   const caller = $("caller").value;
   makeUA(caller);
   status("SBC 연결 중…");
@@ -280,7 +287,9 @@ async function runScenario(key) {
   const sc = SCN[key];
   $("caller").value = sc.caller;
   audioCtx = audioCtx || new AudioContext({ sampleRate: 48000 });
-  await audioCtx.resume();
+  // 오디오 출력 장치 문제로 resume() 이 영원히 끝나지 않을 수 있음 -> 조용히 멈추지 말고 이유를 표시
+  await Promise.race([audioCtx.resume(), sleep(3000)]);
+  if (audioCtx.state !== "running") { status("오디오를 시작하지 못했습니다 — 스피커/이어폰 연결을 확인하고 새로고침해 주세요", "bad"); return; }
   const dest = audioCtx.createMediaStreamDestination();
   // 무음 소스를 연결해 트랙이 계속 흐르게 (끊김 없는 RTP)
   const osc = audioCtx.createConstantSource(); osc.offset.value = 0; osc.connect(dest); osc.start();
@@ -321,6 +330,9 @@ function fmt(ms) { return ms == null ? "-" : (ms >= 1000 ? (ms / 1000).toFixed(2
 
 function onMsg(m) {
   if (m.type === "start") {
+    // 이 화면에서 건 통화가 있으면 그 통화만 따라간다 (SIP Call-ID 대조). 없으면 모니터로서 새 통화를 표시(휴대폰 호 등)
+    // -> 동시 통화 시 다른 사람의 통화로 화면·시나리오가 뒤바뀌던 문제 방지
+    if (dialing || session) { if (!(session && session.id && m.sip && session.id.startsWith(m.sip))) return; }
     handedOff = false; track = ""; currentCall = m.call_id; responses.length = 0;
     $("msgs").innerHTML = ""; $("trace").innerHTML = ""; $("events").innerHTML = "";
     $("callid").textContent = m.call_id; sys(`통화 시작 · 발신 ${m.caller}`);
@@ -467,7 +479,7 @@ function onFlow(m) {
 
 (function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onmessage = e => { const m = JSON.parse(e.data); onMsg(m); if (m.type === "start" || m.call_id === currentCall) onFlow(m); };
+  ws.onmessage = e => { const m = JSON.parse(e.data); onMsg(m); if (m.call_id === currentCall) onFlow(m); };
   ws.onclose = () => setTimeout(connect, 2000);
 })();
 </script>
