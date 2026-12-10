@@ -1,0 +1,80 @@
+server:
+  port: 8090
+  # SIGTERM 수신 시 새 요청은 거절하고, 처리 중인 요청은 끝까지 마친 뒤 종료 (K8s 롤링 배포 무중단)
+  shutdown: graceful
+
+spring:
+  application:
+    name: mini-aicc-crm
+  lifecycle:
+    timeout-per-shutdown-phase: 20s            # terminationGracePeriodSeconds(30s) 보다 짧게
+  jackson:
+    time-zone: Asia/Seoul
+    date-format: yyyy-MM-dd HH:mm:ss
+  datasource:
+    url: ${ORACLE_URL:jdbc:oracle:thin:@//10.10.2.70:1521/FREEPDB1}
+    username: ${ORACLE_USER:AICC}
+    password: ${ORACLE_PASS}
+    driver-class-name: oracle.jdbc.OracleDriver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 5000
+      initialization-fail-timeout: -1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true                          # /actuator/health/liveness, /readiness
+      group:
+        # liveness 에 외부 의존성(DB 등)을 넣지 않는다: DB 장애 시 전 Pod 재시작 폭주(cascading restart)
+        liveness:
+          include: livenessState
+        # readiness 도 공유 의존성(Oracle)은 제외: DB 장애 때 전 Pod 가 동시에 NotReady -> Service 엔드포인트 0
+        #   -> 레거시 폴백/정적 화면까지 전부 503. DB 장애는 알람(Prometheus)으로 잡고 Pod 는 트래픽을 계속 받는다
+        readiness:
+          include: readinessState
+        # startup 만 DB 를 본다 (K8s startupProbe 는 기동 시 1회 통과하면 다시 실행되지 않음)
+        #   -> 배포 시점: DB 에 못 붙는 새 버전은 트래픽을 받기 전에 걸러짐 (설정 오류 릴리스 차단)
+        #   -> 운영 중: DB 장애가 나도 기존 Pod 는 Ready 유지 (위 readiness 원칙 그대로)
+        startup:
+          include: livenessState,db
+  info:
+    env:
+      enabled: true
+  metrics:
+    tags:
+      application: mini-aicc-crm
+
+# /actuator/info 로 노출 -> 롤링 배포 중 어느 버전이 응답했는지 확인
+info:
+  app:
+    version: ${APP_VERSION:dev}
+    pod: ${HOSTNAME:local}
+
+aicc:
+  legacy:
+    host: ${LEGACY_HOST:10.10.2.71}
+    port: ${LEGACY_PORT:7000}
+    timeout-ms: 2000
+  migration:
+    default-mode: ${MIGRATION_MODE:LEGACY}       # DB(TB_SYS_CONFIG) 값이 없을 때만 사용
+    gate-match-rate: ${MIGRATION_GATE_RATE:0.99} # NEXTGEN 전환 게이트: 최근 SHADOW 일치율 기준
+    gate-window: 50
+  recordings:
+    dir: ${RECORD_DIR:/recordings}
+    # 기본값 없음: 키가 없으면 기동 실패 (fail-fast). 운영은 KMS/HSM 에서 주입
+    aes-key-base64: ${RECORDING_AES_KEY}
+    key-id: ${RECORDING_KEY_ID:k1}
+    delete-plain: ${RECORDING_DELETE_PLAIN:true}
+    # 녹취 청취 허용 주체 (그 외는 403 + 감사로그 DENY)
+    allowed-actors: ${RECORDING_ALLOWED_ACTORS:agent1,agent2,agent3,qa_supervisor}
+  llm:
+    api-url: ${LLM_API_URL:}                     # 비우면 LLM 비활성 (규칙 요약만)
+    model: ${LLM_MODEL:qwen2.5:0.5b}
+    timeout-ms: ${LLM_TIMEOUT_MS:30000}

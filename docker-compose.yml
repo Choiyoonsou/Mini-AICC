@@ -1,0 +1,300 @@
+# mini AICC: Carrier -> SBC -> PBX/IVR -> Agent, PBX media fork -> STT
+#
+#   carrier_net 10.10.1.0/24 (외부망: 통신사 구간)   core_net 10.10.2.0/24 (내부망: 센터 구간)
+#
+#   [customer 10.10.1.10] --SIP--> [sbc 10.10.1.20 | 10.10.2.20] --SIP--> [pbx1 10.10.2.30 / pbx2 10.10.2.31] --SIP--> [agent 10.10.2.50]
+#                         --RTP--> [sbc/rtpengine (같은 IP 공유)]        --RTP--> [pbx1/pbx2]                      --RTP--> [agent]
+#   PBX 는 Active-Active: SBC dispatcher 가 라운드로빈 분배 + OPTIONS 헬스체크로 장애 PBX 자동 제외
+
+name: mini-aicc
+
+# PBX 공통 설정 (pbx1/pbx2 가 동일 구성을 공유 -> 설정 드리프트 방지)
+x-pbx: &pbx
+  build: ./pbx
+  image: mini-aicc-pbx
+  restart: unless-stopped
+
+networks:
+  carrier_net:
+    ipam:
+      config:
+        - subnet: 10.10.1.0/24
+  core_net:
+    ipam:
+      config:
+        - subnet: 10.10.2.0/24
+
+services:
+  # ---------------- SBC: 시그널링 (Kamailio) ----------------
+  sbc:
+    build: ./sbc
+    container_name: sbc
+    volumes:
+      - ./sbc/kamailio.cfg:/etc/kamailio/kamailio.cfg:ro
+      - ./sbc/dispatcher.list:/etc/kamailio/dispatcher.list:ro
+      - ./captures:/captures
+    cap_add: [NET_ADMIN, NET_RAW]   # sngrep/tcpdump 패킷 캡처용
+    networks:
+      carrier_net: { ipv4_address: 10.10.1.20 }
+      core_net:    { ipv4_address: 10.10.2.20 }
+    restart: unless-stopped
+
+  # ---------------- SBC: 미디어 (rtpengine) ----------------
+  rtpengine:
+    build: ./rtpengine
+    container_name: rtpengine
+    volumes:
+      - ./rtpengine/rtpengine.conf:/etc/rtpengine/rtpengine.conf:ro
+    # 실제 SBC 장비처럼 시그널링/미디어가 같은 인터페이스(IP)를 공유
+    network_mode: "service:sbc"
+    restart: unless-stopped
+
+  # ---------------- PBX / IVR (Asterisk) ----------------
+  pbx:
+    <<: *pbx
+    container_name: pbx
+    environment: { PBX_NODE: pbx1 }
+    volumes: &pbx-volumes
+      - ./pbx/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./pbx/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./pbx/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./pbx/logger.conf:/etc/asterisk/logger.conf:ro
+      - ./pbx/modules.conf:/etc/asterisk/modules.conf:ro
+      - ./pbx/http.conf:/etc/asterisk/http.conf:ro
+      - ./pbx/ari.conf:/etc/asterisk/ari.conf:ro
+      - ./pbx/prometheus.conf:/etc/asterisk/prometheus.conf:ro
+    networks:
+      core_net: { ipv4_address: 10.10.2.30 }
+
+  pbx2:
+    <<: *pbx
+    container_name: pbx2
+    environment: { PBX_NODE: pbx2 }
+    volumes:
+      - ./pbx/pjsip-pbx2.conf:/etc/asterisk/pjsip.conf:ro      # bind IP 만 다름
+      - ./pbx/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./pbx/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./pbx/logger.conf:/etc/asterisk/logger.conf:ro
+      - ./pbx/modules.conf:/etc/asterisk/modules.conf:ro
+      - ./pbx/http.conf:/etc/asterisk/http.conf:ro
+      - ./pbx/ari.conf:/etc/asterisk/ari.conf:ro
+      - ./pbx/prometheus.conf:/etc/asterisk/prometheus.conf:ro
+    networks:
+      core_net: { ipv4_address: 10.10.2.31 }
+
+  # ---------------- 실시간 STT / 녹취 / 상담원 화면 ----------------
+  stt:
+    build: ./stt
+    image: mini-aicc-stt
+    container_name: stt
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+      ASR_WORKERS: ${ASR_WORKERS:-2}
+      WHISPER_THREADS: ${WHISPER_THREADS:-4}
+      ASR_BEAM: ${ASR_BEAM:-1}
+      ASR_PROMPT: ${ASR_PROMPT-미니통신 고객센터 상담. 요금, 데이터 로밍, 자동이체 카드 변경.}   # 도메인 용어 힌트 (CER 1.6%→1.1%, docs/day3.md)
+      STORE_RAW_TEXT: ${STORE_RAW_TEXT:-0}
+      ARI_NODES: pbx1=http://10.10.2.30:8088,pbx2=http://10.10.2.31:8088
+      CRM_URL: ${CRM_URL-http://10.10.2.72:8090}   # Java CTI/CRM 웹훅 (비우면 연동 off)
+      TZ: Asia/Seoul
+    volumes:
+      - ./stt/app:/srv/app:ro          # 코드 수정 시 재빌드 없이 restart 로 반영
+      - ./stt/tools:/srv/tools:ro
+      - ./models:/models               # Whisper 모델 캐시
+      - ./recordings:/recordings       # 녹취(WAV) + 전사(JSON)
+      - ./sipp/audio:/audio            # TTS 음원 생성 출력
+    ports:
+      - "8080:8080"                    # 상담원 화면 http://localhost:8080
+    networks:
+      core_net: { ipv4_address: 10.10.2.40 }
+    restart: unless-stopped
+
+  # ---------------- 상담원 단말 (SIPp UAS) ----------------
+  agent:
+    build: ./sipp
+    container_name: agent
+    command: >
+      sipp -sf /scenarios/uas_agent.xml
+      -i 10.10.2.50 -p 5060 -mi 10.10.2.50
+      -min_rtp_port 20000 -max_rtp_port 20999
+      -nostdin -trace_err -trace_stat -fd 10
+    working_dir: /logs
+    volumes:
+      - ./sipp/scenarios:/scenarios:ro
+      - ./sipp/audio:/audio:ro
+      - ./captures/sipp-agent:/logs
+    networks:
+      core_net: { ipv4_address: 10.10.2.50 }
+    restart: unless-stopped
+
+  # ---------------- 고객 단말 / 통신사 (SIPp UAC) ----------------
+  # 상시 대기 컨테이너. 전화는 scripts/call.sh 로 발신
+  customer:
+    build: ./sipp
+    container_name: customer
+    command: sleep infinity
+    working_dir: /logs
+    volumes:
+      - ./sipp/scenarios:/scenarios:ro
+      - ./sipp/audio:/audio:ro
+      - ./captures/sipp-customer:/logs
+    networks:
+      carrier_net: { ipv4_address: 10.10.1.10 }
+
+  # ---------------- 데모 콘솔 (시나리오 실행 + 화면 통합) ----------------
+  console:
+    image: mini-aicc-stt                 # aiohttp 포함 이미지 재사용
+    container_name: console
+    command: ["python", "-m", "console.app"]
+    working_dir: /srv
+    environment: { TZ: Asia/Seoul }
+    volumes:
+      - ./console:/srv/console:ro
+      - /var/run/docker.sock:/var/run/docker.sock   # 컨테이너 제어 (로컬 데모 전용: 호스트 root 권한과 동일)
+    ports: ["8000:8000"]                 # http://localhost:8000
+    networks:
+      core_net: { ipv4_address: 10.10.2.65 }
+    restart: unless-stopped
+
+  # ================= 모니터링 (Prometheus / Grafana / Loki / Alloy / cAdvisor) =================
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: prometheus
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=3d", "--web.enable-lifecycle"]
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+    ports: ["9091:9090"]                 # 호스트 9090 은 사용 중
+    networks:
+      core_net: { ipv4_address: 10.10.2.60 }
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"           # 데모: 로그인 없이 조회
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ALLOW_EMBEDDING: "true"         # 데모 콘솔에 iframe 임베드
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/aicc.json
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    networks:
+      core_net: { ipv4_address: 10.10.2.61 }
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.4.2
+    container_name: loki
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./monitoring/loki/loki.yml:/etc/loki/loki.yml:ro
+    networks:
+      core_net: { ipv4_address: 10.10.2.62 }
+    restart: unless-stopped
+
+  alloy:                                  # 컨테이너 로그 수집 -> Loki
+    image: grafana/alloy:v1.8.2
+    container_name: alloy
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/var/lib/alloy"]
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      core_net: { ipv4_address: 10.10.2.64 }
+    restart: unless-stopped
+
+  cadvisor:                               # 컨테이너별 CPU/메모리
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    container_name: cadvisor
+    privileged: true
+    command: ["--docker_only=true", "--housekeeping_interval=5s", "--store_container_labels=false"]
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    networks:
+      core_net: { ipv4_address: 10.10.2.63 }
+    restart: unless-stopped
+
+  # ================= Enterprise: Oracle + Java Spring CTI/CRM (Day 4) =================
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: oracle
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:?.env 에 ORACLE_PASSWORD 필요}
+      APP_USER: AICC
+      APP_USER_PASSWORD: ${AICC_DB_PASSWORD:?.env 에 AICC_DB_PASSWORD 필요}
+      TZ: Asia/Seoul
+    volumes:
+      - oracle_data:/opt/oracle/oradata            # 재기동해도 데이터 유지 (init 스크립트는 최초 1회만)
+      - ./oracle/init:/container-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:1521:1521"]                 # 로컬 SQL 클라이언트용 (외부 비노출)
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    networks:
+      core_net: { ipv4_address: 10.10.2.70 }
+    restart: unless-stopped
+
+  legacy-billing:                                  # C 레거시 영업전산망 (Proframe 스타일 TCP 고정길이 전문)
+    build: ./legacy-billing
+    image: mini-aicc-legacy
+    container_name: legacy-billing
+    environment:
+      LEGACY_DELAY_MS: ${LEGACY_DELAY_MS:-20}      # 업무 처리시간 모사
+      MAX_CONN: ${LEGACY_MAX_CONN:-64}
+      TZ: Asia/Seoul
+    volumes:
+      - legacy_data:/data                          # 원장 파일 (고정길이 레코드 160B)
+    networks:
+      core_net: { ipv4_address: 10.10.2.71 }
+    restart: unless-stopped
+
+  ollama:                                          # 로컬 LLM (통화 종료 후 상담 요약 전용, 실시간 경로 아님)
+    image: ollama/ollama:0.5.7
+    container_name: ollama
+    cpus: 2                                        # 상한: 최대 2코어
+    cpu_shares: 128                                # 우선순위: 경합 시 STT(기본 1024) 대비 1/8 가중치. 실시간 > 배치
+    mem_limit: 2g
+    environment:
+      OLLAMA_NUM_PARALLEL: 1                       # 동시 1건 (나머지는 crm-api 큐에서 대기)
+      OLLAMA_KEEP_ALIVE: 24h                       # 모델 상주 (매번 로딩 지연 방지)
+    volumes:
+      - ./models/ollama:/root/.ollama
+    networks:
+      core_net: { ipv4_address: 10.10.2.73 }
+    restart: unless-stopped
+
+  crm-api:
+    build: ./crm-api
+    image: mini-aicc-crm
+    container_name: crm-api
+    environment:
+      ORACLE_URL: jdbc:oracle:thin:@//10.10.2.70:1521/FREEPDB1
+      ORACLE_USER: AICC
+      ORACLE_PASS: ${AICC_DB_PASSWORD}
+      RECORDING_AES_KEY: ${RECORDING_AES_KEY:?.env 에 RECORDING_AES_KEY 필요}
+      LEGACY_HOST: 10.10.2.71                      # C 레거시 데몬 (TCP 고정길이 전문)
+      LLM_API_URL: ${LLM_API_URL-http://10.10.2.73:11434}   # 비우면 LLM 비활성
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:0.5b}
+      TZ: Asia/Seoul
+    volumes:
+      - ./recordings:/recordings                   # STT 와 같은 경로 -> 통화 종료 시 WAV 암호화
+    ports: ["8090:8090"]                           # 통합 상담원/CRM 콘솔 http://localhost:8090
+    depends_on:
+      oracle: { condition: service_healthy }
+    networks:
+      core_net: { ipv4_address: 10.10.2.72 }
+    restart: unless-stopped
+
+volumes:
+  oracle_data:
+  legacy_data:

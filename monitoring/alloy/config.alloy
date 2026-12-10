@@ -1,0 +1,31 @@
+// mini-aicc 컨테이너 로그 -> Loki (Promtail 후속인 Grafana Alloy 사용)
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "aicc" {
+  targets = discovery.docker.containers.targets
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = "mini-aicc"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+}
+
+loki.source.docker "aicc" {
+  host          = "unix:///var/run/docker.sock"
+  targets       = discovery.relabel.aicc.output
+  relabel_rules = discovery.relabel.aicc.rules
+  forward_to    = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://10.10.2.62:3100/loki/api/v1/push"
+  }
+}

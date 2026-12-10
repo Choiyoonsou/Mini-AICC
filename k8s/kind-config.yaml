@@ -1,0 +1,19 @@
+# 로컬 K8s (kind) — 단일 노드. 메모리 여유가 적어 control-plane 1대에 워크로드도 함께 올린다.
+# 음성 경로(SBC/PBX/RTP)는 compose 에 남기고, 무상태 HTTP 서비스(crm-api)만 K8s 로 이전하는 구성.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: aicc
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30090      # crm-api NodePort
+        hostPort: 8091            # http://localhost:8091 (compose 판 crm-api 는 8090 그대로)
+        protocol: TCP
+    extraMounts:
+      - hostPath: /home/mz/Desktop/mini_AICC/recordings   # STT 가 쓰는 녹취 디렉터리 공유
+        containerPath: /recordings
+    kubeadmConfigPatches:
+      # 호스트가 cgroup v1 (Ubuntu 20.04) -> 최신 kubelet 은 기본적으로 기동 거부. 실습 환경 한정 우회
+      - |
+        kind: KubeletConfiguration
+        failCgroupV1: false

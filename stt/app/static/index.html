@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini AICC · 상담 실시간 전사</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --line: #e3e6ea; --text: #1d2228; --muted: #6b7480;
+    --cust: #eef0f3; --agent: #2f6fde; --agent-text: #fff; --live: #1f9d55; --warn: #b4540a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, "Pretendard", "Noto Sans KR", sans-serif;
+         background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line);
+           display: flex; align-items: center; gap: 12px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  #conn { font-size: 12px; color: var(--muted); margin-left: auto; }
+  #conn.on::before { content: "● "; color: var(--live); }
+  #conn.off::before { content: "● "; color: #c0392b; }
+  main { flex: 1; display: grid; grid-template-columns: 280px 1fr; min-height: 0; }
+  #calls { border-right: 1px solid var(--line); background: var(--panel); overflow-y: auto; }
+  .call { padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  .call:hover { background: #fafbfc; }
+  .call.sel { background: #eaf1fd; }
+  .call .top { display: flex; justify-content: space-between; font-weight: 600; }
+  .call .sub { color: var(--muted); font-size: 12px; }
+  .badge { font-size: 11px; padding: 1px 7px; border-radius: 10px; font-weight: 500; }
+  .badge.live { background: #e3f5ea; color: var(--live); }
+  .badge.done { background: #eceef1; color: var(--muted); }
+  #view { display: flex; flex-direction: column; min-height: 0; }
+  #meta { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+          font-size: 12px; color: var(--muted); display: flex; gap: 20px; flex-wrap: wrap; }
+  #meta b { color: var(--text); font-weight: 600; }
+  #log { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; flex-direction: column; max-width: 70%; }
+  .row.customer { align-self: flex-start; }
+  .row.agent { align-self: flex-end; align-items: flex-end; }
+  .who { font-size: 11px; color: var(--muted); margin: 0 4px 2px; }
+  .bubble { padding: 9px 13px; border-radius: 14px; white-space: pre-wrap; }
+  .customer .bubble { background: var(--cust); border-top-left-radius: 4px; }
+  .agent .bubble { background: var(--agent); color: var(--agent-text); border-top-right-radius: 4px; }
+  .info { font-size: 11px; color: var(--muted); margin: 2px 4px 0; display: flex; gap: 6px; }
+  .pii { color: var(--warn); }
+  .empty { margin: auto; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>mini AICC · 상담 실시간 전사</h1>
+  <span id="conn" class="off">연결 중</span>
+</header>
+<main>
+  <aside id="calls"></aside>
+  <section id="view">
+    <div id="meta"></div>
+    <div id="log"><div class="empty">통화가 연결되면 여기에 실시간 전사가 표시됩니다</div></div>
+  </section>
+</main>
+<script>
+const calls = new Map();
+let selected = null, follow = true;
+const $ = s => document.querySelector(s);
+const ROLE = { customer: "고객", agent: "상담원" };
+const PII = { phone: "전화번호", card: "카드번호", rrn: "주민번호", number: "번호", number_kr: "번호" };
+const fmtT = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+const clock = ts => new Date(ts * 1000).toLocaleTimeString("ko-KR", { hour12: false, timeZone: "Asia/Seoul" });
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+function renderList() {
+  const list = [...calls.values()].sort((a, b) => b.started - a.started);
+  $("#calls").innerHTML = list.map(c => `
+    <div class="call ${c.call_id === selected ? "sel" : ""}" data-id="${c.call_id}">
+      <div class="top"><span>${esc(c.caller || "unknown")}</span>
+        <span class="badge ${c.ended ? "done" : "live"}">${c.ended ? "종료" : "통화중"}</span></div>
+      <div class="sub">${clock(c.started)} · 발화 ${c.transcript.length}건</div>
+    </div>`).join("");
+  document.querySelectorAll(".call").forEach(el =>
+    el.onclick = () => { selected = el.dataset.id; follow = false; renderList(); renderView(); });
+}
+
+function renderView() {
+  const c = calls.get(selected);
+  if (!c) return;
+  const lat = c.transcript.map(e => e.latency_ms);
+  const avg = lat.length ? Math.round(lat.reduce((a, b) => a + b, 0) / lat.length) : "-";
+  $("#meta").innerHTML = `
+    <span>발신 <b>${esc(c.caller)}</b></span>
+    <span>시작 <b>${clock(c.started)}</b></span>
+    <span>PBX <b>${esc(c.pbx_node || "-")}</b></span>
+    <span>SIP Call-ID <b>${esc(c.sip_call_id)}</b></span>
+    <span>평균 인식 지연 <b>${avg} ms</b></span>
+    <span>상태 <b>${c.ended ? "종료" : "통화중"}</b></span>`;
+  const log = $("#log");
+  log.innerHTML = c.transcript.length ? c.transcript.map(e => `
+    <div class="row ${e.role}">
+      <div class="who">${ROLE[e.role]} · ${fmtT(e.t_start)}</div>
+      <div class="bubble">${esc(e.text)}</div>
+      <div class="info"><span>지연 ${e.latency_ms}ms</span>
+        ${e.pii.length ? `<span class="pii">🔒 ${[...new Set(e.pii.map(p => PII[p] || p))].join(", ")} 마스킹</span>` : ""}
+      </div>
+    </div>`).join("") : '<div class="empty">발화 대기 중…</div>';
+  log.scrollTop = log.scrollHeight;
+}
+
+function onMsg(m) {
+  if (m.type === "snapshot") {
+    m.calls.forEach(c => calls.set(c.call_id, c));
+    if (m.calls.length) selected = m.calls[m.calls.length - 1].call_id;
+  } else if (m.type === "call_start") {
+    calls.set(m.call.call_id, m.call);
+    if (follow || !selected) selected = m.call.call_id;
+  } else if (m.type === "utterance") {
+    const c = calls.get(m.call_id);
+    if (!c) return;
+    c.transcript.push(m);
+    c.transcript.sort((a, b) => a.t_start - b.t_start);
+  } else if (m.type === "call_end") {
+    const c = calls.get(m.call_id);
+    if (c) c.ended = m.ended;
+  }
+  renderList(); renderView();
+}
+
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onopen = () => { $("#conn").className = "on"; $("#conn").textContent = "실시간 연결됨"; calls.clear(); };
+  ws.onmessage = e => onMsg(JSON.parse(e.data));
+  ws.onclose = () => { $("#conn").className = "off"; $("#conn").textContent = "재연결 중"; setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

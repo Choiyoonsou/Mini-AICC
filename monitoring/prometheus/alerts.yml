@@ -1,0 +1,112 @@
+groups:
+  - name: aicc-call-path              # 통화 경로 (고객 영향 직결)
+    rules:
+      - alert: AllPbxDown
+        expr: sum(kamailio_sbc_pbx_up) == 0
+        labels: { severity: critical }
+        annotations: { summary: "가용 PBX 없음 - 신규 착신 전량 503", action: "PBX 기동 상태/네트워크 확인, 통신사 우회 라우팅 검토" }
+      - alert: PbxDown
+        expr: kamailio_sbc_pbx_up == 0
+        for: 10s
+        labels: { severity: major }
+        annotations: { summary: "{{ $labels.pbx }} 헬스체크 실패 - SBC 분배 대상에서 제외됨", action: "잔여 PBX 용량 확인, 장애 PBX 로그/프로세스 점검" }
+      - alert: SbcDown
+        expr: up{job="sbc"} == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "SBC(Kamailio) 응답 없음" }
+      - alert: SbcMediaDown
+        expr: up{job="rtpengine"} == 0
+        for: 15s
+        labels: { severity: critical }
+        annotations: { summary: "SBC 미디어(rtpengine) 응답 없음 - 무음 통화 발생 가능" }
+      - alert: SbcFailoverOccurred
+        expr: increase(kamailio_sbc_failover_total[2m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.pbx }} 로 보낸 호가 실패하여 다른 PBX 로 재시도됨" }
+
+  - name: aicc-stt                    # AI 부가서비스 (통화는 유지, 전사 품질 영향)
+    rules:
+      - alert: SttDown
+        expr: up{job="stt"} == 0
+        for: 15s
+        labels: { severity: major }
+        annotations: { summary: "STT 서버 다운 - 통화는 정상, 실시간 전사/녹취 불가" }
+      - alert: SttAriDisconnected
+        expr: aicc_stt_ari_connected == 0
+        for: 30s
+        labels: { severity: major }
+        annotations: { summary: "STT <-> {{ $labels.pbx }} ARI 연결 끊김 - 해당 PBX 통화 전사 불가" }
+      - alert: SttLatencyHigh
+        expr: histogram_quantile(0.95, sum(rate(aicc_stt_latency_seconds_bucket[1m])) by (le)) > 5
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "STT p95 지연 {{ $value | humanize }}s (> 5s) - 용량 초과 의심", action: "동시 통화 수/ASR 큐 확인, STT 증설" }
+      - alert: SttBacklog
+        expr: aicc_stt_asr_queue_depth > 4
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "ASR 대기열 {{ $value }}건 적체" }
+      - alert: SttForkFailures
+        expr: increase(aicc_stt_fork_failures_total[2m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "미디어 포크 실패 ({{ $labels.stage }})" }
+      - alert: SttEventLoopLag
+        expr: aicc_stt_event_loop_lag_max_seconds > 0.5
+        labels: { severity: warning }
+        annotations: { summary: "STT 이벤트 루프 지연 {{ $value }}s - PBX fork 요청(CURL 2s) 타임아웃 위험", action: "STT CPU/GIL 점유 작업 확인" }
+      - alert: RtpLossHigh
+        expr: sum(rate(aicc_stt_rtp_lost_total[1m])) / clamp_min(sum(rate(aicc_stt_rtp_packets_total[1m])), 1) > 0.01
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "STT 수신 RTP 손실률 {{ $value | humanizePercentage }} (> 1%)" }
+
+  - name: aicc-crm                    # 업무계 (Java CTI/CRM + Oracle) - 통화는 유지, 상담 이력/화면팝업 영향
+    rules:
+      - alert: CrmApiDown
+        expr: up{job="crm-api"} == 0
+        for: 15s
+        labels: { severity: major }
+        annotations: { summary: "CTI/CRM API 응답 없음 - 화면팝업/상담이력 저장 중단 (통화/STT 는 정상)", action: "crm-api 로그, Oracle 연결 확인" }
+      - alert: CrmDbPoolExhausted
+        expr: hikaricp_connections_pending{job="crm-api"} > 0
+        for: 30s
+        labels: { severity: major }
+        annotations: { summary: "Oracle 커넥션 풀 대기 발생 - DB 지연/락 의심", action: "Oracle 세션/락(v$session, v$lock), 느린 SQL 확인" }
+      - alert: SttCrmWebhookFailing
+        expr: sum(increase(aicc_stt_crm_events_total{result=~"error|dropped"}[2m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: "STT -> CRM 이벤트 유실 중 (전사는 STT 에 보존, CRM 이력 누락)", action: "CRM 복구 후 recordings/*.json 으로 재적재" }
+      - alert: RecordingAccessDenied
+        expr: increase(aicc_recording_access_denied_total[5m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "권한 없는 녹취 청취 시도 - 감사로그 PLAY_DENIED 확인" }
+      - alert: RecordingIntegrityFail
+        expr: increase(aicc_recording_integrity_fail_total[5m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: "녹취 파일 무결성 실패 (변조/바꿔치기 의심) - 보안팀 에스컬레이션" }
+
+  - name: aicc-migration              # 차세대 전환 (C 레거시 / Strangler Fig / LLM)
+    rules:
+      - alert: LegacyDown
+        expr: up{job="legacy"} == 0
+        for: 10s
+        labels: { severity: major }
+        annotations: { summary: "C 레거시 영업전산망 응답 없음 - LEGACY/SHADOW 모드는 Oracle 대체 응답 중", action: "legacy-billing 프로세스/포트 7000 확인, 장기화 시 전환 담당과 NEXTGEN 임시 전환 협의" }
+      - alert: LegacyCircuitOpen
+        expr: resilience4j_circuitbreaker_state{name="legacy",state="open"} == 1
+        labels: { severity: major }
+        annotations: { summary: "레거시 서킷 OPEN - 레거시 호출을 차단하고 즉시 대체 응답 (응답 지연/오류율 초과)" }
+      - alert: LegacySlow
+        expr: histogram_quantile(0.95, sum(rate(aicc_crm_legacy_tcp_seconds_bucket[1m])) by (le)) > 0.5
+        for: 30s
+        labels: { severity: warning }
+        annotations: { summary: "레거시 전문 응답 p95 > 500ms - Screen Pop 지연" }
+      - alert: ShadowParityMismatch
+        expr: sum(increase(aicc_migration_shadow_total{result="mismatch"}[5m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: "SHADOW 비교 불일치 발생 - 이관 데이터 결함 또는 레거시 직접 변경 의심", action: "정합성 로그 확인 후 대사(reconcile) 점검" }
+      - alert: LlmSummaryDegraded
+        expr: sum(increase(aicc_llm_fallback_total{reason!="disabled"}[10m])) > 3
+        labels: { severity: warning }
+        annotations: { summary: "LLM 요약 실패/거부 반복 - 규칙 요약으로 운영 중", action: "ollama 상태, 모델 로딩, 출력 검증 실패 사유 확인" }

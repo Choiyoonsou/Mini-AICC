@@ -1,0 +1,72 @@
+# mini AICC CI/CD
+#   CI (GitHub 호스트 러너)  : 단위 테스트 / C 빌드+전문 테스트 / 파이썬 문법 / K8s 매니페스트 검증 / 이미지 빌드
+#   CD (self-hosted 러너)    : kind 클러스터에 배포 -> 롤아웃 게이트 -> 스모크 테스트 -> 실패 시 자동 롤백
+#     CD 를 self-hosted 로 두는 이유: 배포 대상(Oracle·레거시·PBX)이 사내망(core_net)에 있음.
+#     실제 운영에서도 폐쇄망 배포는 내부 러너/Jenkins 에이전트가 담당하는 구성이 일반적.
+# 로컬 실행: ./scripts/ci_local.sh (같은 단계를 같은 순서로)
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  crm-api-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - name: unit test (LLM 가드, AI 요약)
+        run: mvn -q -B -f crm-api/pom.xml test
+
+  legacy-c-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build (-Wall -Wextra -Werror)
+        run: gcc -O2 -Wall -Wextra -Werror -pthread -o /tmp/legacy_billing legacy-billing/legacy_billing.c
+      - name: telegram protocol test (128B 요청 / 256B 응답)
+        run: |
+          docker build -q -t legacy-ci legacy-billing
+          docker run -d --name legacy-ci -p 7000:7000 legacy-ci
+          for i in $(seq 1 20); do nc -z 127.0.0.1 7000 && break; sleep 0.5; done
+          python3 legacy-billing/test_protocol.py 127.0.0.1 7000
+          docker rm -f legacy-ci
+
+  python-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: syntax (stt / console / scripts)
+        run: python3 -m compileall -q stt/app stt/tools console scripts
+
+  k8s-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: kubeconform (스키마 검증, 클러스터 불필요)
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary -skip Cluster k8s/namespace.yaml k8s/configmap.yaml k8s/crm-api.yaml
+
+  image:
+    needs: [crm-api-test, legacy-c-test, python-lint, k8s-manifest]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build images (태그 = 커밋 SHA)
+        run: |
+          docker build -t mini-aicc-crm:${GITHUB_SHA::7} crm-api
+          docker build -t mini-aicc-legacy:${GITHUB_SHA::7} legacy-billing
+
+  deploy:
+    needs: [image]
+    # 내부 러너를 등록한 경우에만 실행 (저장소 변수 AICC_LAB_RUNNER=true). 없으면 건너뜀 -> 무한 대기 방지
+    if: github.ref == 'refs/heads/main' && vars.AICC_LAB_RUNNER == 'true'
+    runs-on: [self-hosted, aicc-lab]     # core_net 에 붙은 내부 러너
+    environment: lab                     # 승인(Required reviewers) 게이트를 걸 수 있는 지점
+    steps:
+      - uses: actions/checkout@v4
+      - name: deploy crm-api (롤아웃 게이트 + 스모크 + 자동 롤백)
+        run: ./scripts/k8s_deploy.sh ${GITHUB_SHA::7}

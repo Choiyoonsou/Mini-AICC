@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crm-api
+  namespace: aicc
+  labels: { app: crm-api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5                 # kubectl rollout undo 대상
+  progressDeadlineSeconds: 120            # 이 안에 새 Pod 가 Ready 못 되면 롤아웃 실패로 판정
+  selector:
+    matchLabels: { app: crm-api }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0                   # 기존 Pod 는 새 Pod 가 Ready 된 뒤에만 내린다 -> 용량 감소 없음
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: crm-api
+        version: dev                      # k8s_deploy.sh 가 이미지 태그와 같은 값으로 교체
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8090"
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: crm-api
+          image: mini-aicc-crm:dev        # scripts/k8s_deploy.sh 가 버전 태그로 교체
+          imagePullPolicy: IfNotPresent   # kind load 로 넣은 로컬 이미지 사용
+          ports:
+            - { name: http, containerPort: 8090 }
+          envFrom:
+            - configMapRef: { name: crm-config }
+          env:
+            - name: APP_VERSION
+              valueFrom: { fieldRef: { fieldPath: "metadata.labels['version']" } }
+            - name: ORACLE_PASS
+              valueFrom: { secretKeyRef: { name: crm-secret, key: ORACLE_PASS } }
+            - name: RECORDING_AES_KEY
+              valueFrom: { secretKeyRef: { name: crm-secret, key: RECORDING_AES_KEY } }
+          resources:
+            requests: { cpu: 100m, memory: 320Mi }
+            limits:   { memory: 448Mi }       # CPU limit 은 두지 않음 (JVM 기동 시 스로틀링 -> 기동 지연)
+          startupProbe:                     # JVM 기동 + DB 연결 확인. 통과 전까지 liveness/readiness 유예, 트래픽 없음
+            httpGet: { path: /actuator/health/startup, port: http }
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 20            # 최대 60s -> 실패 시 재시작 반복 -> 롤아웃 타임아웃 -> 자동 롤백
+          livenessProbe:                    # 프로세스 자체가 죽었는지만 (외부 의존성 X)
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:                   # 트래픽 받을 준비가 됐는지
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 3
+            failureThreshold: 2
+          lifecycle:
+            preStop:
+              # SIGTERM 전에 잠깐 대기: Endpoint 제거가 kube-proxy/iptables 에 반영되기 전에
+              # 프로세스가 먼저 닫히면 그 사이 요청이 connection refused 가 된다
+              sleep: { seconds: 5 }
+          volumeMounts:
+            - { name: recordings, mountPath: /recordings }
+      volumes:
+        - name: recordings
+          hostPath: { path: /recordings, type: Directory }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: crm-api
+  namespace: aicc
+spec:
+  type: NodePort
+  selector: { app: crm-api }
+  ports:
+    - { name: http, port: 8090, targetPort: http, nodePort: 30090 }
+---
+# 자발적 중단(노드 drain 등) 때도 최소 1개는 유지
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: crm-api
+  namespace: aicc
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: crm-api }

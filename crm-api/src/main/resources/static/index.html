@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>mini_AICC Enterprise CRM &amp; CTI Console (WebSquare-Style)</title>
+  <style>
+    :root { --navy:#0f172a; --blue:#1d4ed8; --teal:#047857; --amber:#b45309; --bg:#f1f5f9; --card:#ffffff; --border:#cbd5e1; }
+    * { box-sizing: border-box; font-family: 'Noto Sans KR', system-ui, sans-serif; }
+    body { margin:0; background:var(--bg); color:#1e293b; font-size:13px; }
+    header { background:var(--navy); color:#fff; padding:10px 18px; display:flex; align-items:center; justify-content:space-between; }
+    .brand { font-weight:700; font-size:15px; display:flex; align-items:center; gap:10px; }
+    .badge { font-size:11px; padding:2px 8px; border-radius:999px; font-weight:600; }
+    .b-blue { background:#1d4ed8; color:#fff; } .b-green { background:#059669; color:#fff; }
+    .b-amber { background:#d97706; color:#fff; } .b-red { background:#dc2626; color:#fff; }
+    .cti-bar { display:flex; gap:8px; align-items:center; }
+    button { border:1px solid #94a3b8; background:#fff; color:#0f172a; padding:5px 10px; border-radius:5px; cursor:pointer; font-size:12px; font-weight:600; }
+    button.primary { background:var(--blue); color:#fff; border-color:var(--blue); }
+    button.active { background:#059669; color:#fff; border-color:#059669; }
+    .grid { display:grid; grid-template-columns: 340px 1fr; gap:12px; padding:12px 16px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px; }
+    h3 { margin:0 0 10px 0; font-size:13.5px; color:var(--navy); border-bottom:1px solid #e2e8f0; padding-bottom:6px; display:flex; justify-content:space-between; align-items:center; }
+    .kv { display:grid; grid-template-columns: 95px 1fr; row-gap:6px; font-size:12.5px; }
+    .kv b { color:#475569; }
+    table { width:100%; border-collapse:collapse; font-size:12px; }
+    th, td { border-bottom:1px solid #e2e8f0; padding:6px 8px; text-align:left; }
+    th { background:#f8fafc; color:#334155; font-weight:700; }
+    tr:hover td { background:#eff6ff; cursor:pointer; }
+    .tabs { display:flex; gap:6px; margin-bottom:8px; }
+    .utt-box { max-height:200px; overflow:auto; background:#f8fafc; border:1px solid #e2e8f0; border-radius:6px; padding:8px; }
+    .utt { margin-bottom:6px; padding:5px 8px; border-radius:5px; }
+    .utt.customer { background:#eff6ff; border-left:3px solid #2563eb; }
+    .utt.agent { background:#ecfdf5; border-left:3px solid #059669; }
+    .ai-box { background:#f5f3ff; border:1px solid #c4b5fd; border-radius:6px; padding:8px 10px; margin-top:8px; }
+    .full { grid-column: 1 / -1; }
+    input, select { padding:5px 8px; border:1px solid #94a3b8; border-radius:4px; font-size:12px; }
+    .mono { font-family: ui-monospace, monospace; font-size:11.5px; }
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>🎧 mini_AICC 통합 상담원 콘솔</span>
+    <span class="badge b-blue">Java 21 · Spring Boot · Oracle 23ai · C Legacy</span>
+  </div>
+  <div class="cti-bar">
+    <span>CTI 상태(agent1):</span>
+    <button id="st-READY" onclick="setAgentState('READY')">READY</button>
+    <button id="st-BUSY" onclick="setAgentState('BUSY')">BUSY</button>
+    <button id="st-ACW" onclick="setAgentState('ACW')">ACW</button>
+    <span style="margin-left:10px;">전환 모드(Strangler):</span>
+    <select id="modeSel" onchange="changeMode()">
+      <option value="LEGACY">① LEGACY (원장=C 레거시)</option>
+      <option value="SHADOW">② SHADOW (원장=C, Oracle 그림자 비교)</option>
+      <option value="NEXTGEN">③ NEXTGEN (원장=Oracle)</option>
+    </select>
+    <button onclick="refreshAll()">새로고침</button>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- Left: Screen Pop & Strangler Fig Billing -->
+  <div class="card">
+    <h3>👤 Screen Pop 고객 원장 <span><span id="srcBadge" class="badge b-blue">-</span> <span id="parityBadge" class="badge b-green">-</span></span></h3>
+    <div style="display:flex; gap:6px; margin-bottom:10px;">
+      <input id="phoneInput" value="01012340001" style="flex:1;" />
+      <button class="primary" onclick="lookupCustomer()">조회</button>
+    </div>
+    <div class="kv" id="custKv">
+      <b>고객명</b><span>-</span>
+      <b>등급 / 요금제</b><span>-</span>
+      <b>기본 / 로밍료</b><span>-</span>
+      <b>총 청구액</b><span>-</span>
+      <b>자동이체 카드</b><span>-</span>
+      <b>응답 시간</b><span class="mono">-</span>
+    </div>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:10px 0;">
+    <div style="display:flex; gap:6px;">
+      <input id="cardInput" placeholder="새 카드번호 16자리" value="5123456789012345" style="flex:1;" />
+      <button onclick="updateCard()">카드변경(이중반영)</button>
+    </div>
+    <div id="cardMsg" style="margin-top:6px;font-size:11.5px;color:#047857;"></div>
+    <div id="diffMsg" style="margin-top:6px;font-size:11.5px;color:#b91c1c;"></div>
+    <details open style="margin-top:8px;"><summary style="cursor:pointer;font-size:12px;">📟 C 레거시 전문 보기 (요청 128B / 응답 256B 고정길이)</summary>
+      <pre id="rawTg" class="mono" style="background:#0f172a;color:#a5f3fc;padding:8px;border-radius:6px;overflow:auto;font-size:10.5px;margin:6px 0 0;">-</pre>
+    </details>
+  </div>
+
+  <!-- Right: Live STT & AI Assist -->
+  <div class="card">
+    <h3>🤖 실시간 STT (PII 마스킹) &amp; LLM Agent 어시스트 <span id="selectedCall" class="mono">통화를 선택하세요</span></h3>
+    <div class="utt-box" id="uttBox">하단 상담 이력에서 통화를 클릭하면 마스킹된 전사 내역과 녹취를 확인할 수 있습니다.</div>
+    <div class="ai-box" id="aiBox">
+      <b>AI 의도:</b> <span id="aiIntent">-</span><br/>
+      <b>실시간 추천 답변:</b> <span id="aiRec">-</span><br/>
+      <b>자동 상담 요약:</b> <span id="aiSum">-</span>
+    </div>
+    <div style="margin-top:8px; display:flex; align-items:center; gap:10px;">
+      <audio id="audioPlayer" controls preload="none" style="height:30px; flex:1;"></audio>
+      <button onclick="tryDenied()" title="허용 목록에 없는 사용자로 청취 시도">🚫 권한없는 청취 시도</button>
+    </div>
+    <div id="playMsg" style="font-size:11px;color:#64748b;margin-top:4px;">🔒 AES-256-GCM(call_id AAD) 복호화 청취 시 Oracle 감사로그 자동 기록
+    </div>
+  </div>
+
+  <!-- Strangler Fig 전환 관리 -->
+  <div class="card full">
+    <h3>🔄 차세대 전환 관리 (Strangler Fig) <span id="cbBadge" class="badge b-green">레거시 서킷 -</span></h3>
+    <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+      <div id="stepper" style="display:flex; gap:4px;"></div>
+      <div id="gateBox" style="flex:1; min-width:320px; font-size:12.5px;">-</div>
+      <button onclick="shadowTraffic()" title="고객 4명을 SHADOW 모드로 반복 조회 (비교 표본 생성)">SHADOW 비교 40건 실행</button>
+      <button onclick="reconcile(false)">대사 점검</button>
+      <button class="primary" onclick="reconcile(true)">대사 보정 (레거시 → Oracle)</button>
+    </div>
+    <div id="reconBox" style="margin-top:8px; font-size:12px;"></div>
+  </div>
+
+  <!-- Bottom: Enterprise Grid Tabs -->
+  <div class="card full">
+    <div class="tabs">
+      <button class="primary" onclick="showTab('calls')">📞 상담 이력 &amp; 녹취 (Oracle TB_CALL_HISTORY)</button>
+      <button onclick="showTab('mig')">🔄 C 레거시 vs Oracle 정합성 로그 (TB_LEGACY_MIGRATION_LOG)</button>
+      <button onclick="showTab('audit')">🔐 보안/녹취 감사 로그 (TB_AUDIT_LOG)</button>
+      <button onclick="showTab('plan')">⚡ Oracle 인덱스 실행계획 (EXPLAIN PLAN)</button>
+    </div>
+    <div id="tabContent"></div>
+  </div>
+</div>
+
+<script>
+let currentTab = 'calls';
+let selectedCallId = null;
+const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
+async function tryDenied() {
+  if (!selectedCallId) { alert('먼저 하단 이력에서 통화를 선택하세요'); return; }
+  const r = await fetch('/api/recordings/' + encodeURIComponent(selectedCallId) + '/play?actor=intern99');
+  document.getElementById('playMsg').innerHTML = `actor=intern99 → <b style="color:#dc2626">HTTP ${r.status}</b> (감사로그 PLAY_DENIED 기록됨 — 🔐 탭 확인)`;
+  if (currentTab === 'audit') renderTab();
+}
+let cachedCalls = [];
+
+async function refreshAll() {
+  const m = await (await fetch('/api/crm/mode')).json();
+  document.getElementById('modeSel').value = m.mode;
+  renderMigration(m);
+
+  const agents = await (await fetch('/api/cti/agents')).json();
+  const a1 = agents.find(a => a.AGENT_ID === 'agent1');
+  ['READY','BUSY','ACW'].forEach(s => {
+    document.getElementById('st-' + s).className = (a1 && a1.CTI_STATE === s) ? 'active' : '';
+  });
+
+  cachedCalls = await (await fetch('/api/crm/calls')).json();
+  renderTab();
+}
+
+async function setAgentState(state) {
+  await fetch('/api/cti/agents/agent1/state', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({state})
+  });
+  refreshAll();
+}
+
+function renderMigration(m) {
+  const g = m.readiness;
+  const steps = ['LEGACY', 'SHADOW', 'NEXTGEN'];
+  document.getElementById('stepper').innerHTML = steps.map((s, i) =>
+    `<span class="badge ${s === m.mode ? 'b-blue' : ''}" style="${s === m.mode ? '' : 'background:#e2e8f0;color:#475569'};padding:5px 10px;">${i + 1}. ${s}</span>`).join('<span style="color:#94a3b8">→</span>');
+  document.getElementById('gateBox').innerHTML =
+    `<b>NEXTGEN 전환 게이트:</b> 최근 SHADOW ${g.window}건 중 일치 ${g.matched}건 = <b>${g.matchRate}%</b> (기준 ${g.threshold}%) → ` +
+    (g.ready ? '<b style="color:#047857">✅ 전환 가능</b>' : `<b style="color:#b91c1c">⛔ ${esc(g.reason)}</b>`) +
+    ` · LLM 요약: <span class="mono">${esc(m.llm)}</span>`;
+  const cb = document.getElementById('cbBadge');
+  cb.textContent = '레거시 서킷 ' + g.legacyCircuit;
+  cb.className = 'badge ' + (g.legacyCircuit === 'CLOSED' ? 'b-green' : g.legacyCircuit === 'OPEN' ? 'b-red' : 'b-amber');
+}
+
+async function changeMode() {
+  const mode = document.getElementById('modeSel').value;
+  const r = await fetch('/api/crm/mode', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode, actor: 'ops_admin'})
+  });
+  const res = await r.json();
+  if (r.status === 409) {
+    alert(`⛔ ${mode} 전환 차단 (전환 게이트)\n\n${res.gate.reason}\n일치율 ${res.gate.matchRate}% / 기준 ${res.gate.threshold}% (표본 ${res.gate.window}건)\n\n→ 감사로그 MODE_CHANGE_BLOCKED 기록됨`);
+  }
+  await refreshAll();
+  lookupCustomer();
+}
+
+async function shadowTraffic() {
+  const phones = ['01012340001', '01012340002', '01012340003', '01012345678'];
+  const box = document.getElementById('reconBox');
+  let mis = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = await (await fetch(`/api/crm/customer/${phones[i % 4]}?mode=SHADOW&callId=SHADOW-${i}`)).json();
+    if (!r.parityMatch) mis++;
+    box.textContent = `SHADOW 비교 ${i + 1}/40 진행 중... 불일치 ${mis}건`;
+  }
+  box.textContent = `SHADOW 비교 40건 완료: 불일치 ${mis}건 (상세는 하단 🔄 정합성 로그 탭)`;
+  refreshAll();
+}
+
+async function reconcile(fix) {
+  const r = await (await fetch(`/api/crm/reconcile?fix=${fix}&actor=ops_admin`, {method: 'POST'})).json();
+  document.getElementById('reconBox').innerHTML =
+    `<b>대사 ${fix ? '보정' : '점검'}:</b> 고객 ${r.checked}명 비교, 차이 ${r.diffCount}건, 보정 ${r.fixed}건` +
+    (r.diffs.length ? '<br>' + r.diffs.map(d => `· ${esc(d.phone)}: ${esc(d.diff)} ${d.fixed ? '→ <b>' + esc(d.fixed) + '</b>' : ''}`).join('<br>') : ' — 차이 없음 ✅');
+  refreshAll();
+}
+
+async function lookupCustomer() {
+  const phone = document.getElementById('phoneInput').value.trim();
+  const res = await (await fetch('/api/crm/customer/' + encodeURIComponent(phone))).json();
+  const c = res.customer || {};
+  const lms = res.legacy ? res.legacy.latencyMs + 'ms' : '-';
+  const nms = res.nextgen ? res.nextgen.latencyMs + 'ms' : '-';
+  document.getElementById('custKv').innerHTML = `
+    <b>고객명</b><span>${c.NAME || '-'} (${c.PHONE || phone})</span>
+    <b>등급 / 요금제</b><span>${c.GRADE || '-'} / ${c.PLAN_NAME || c.PLAN || '-'}</span>
+    <b>기본 / 로밍료</b><span>${Number(c.BASE_FEE ?? c.BASE ?? 0).toLocaleString()}원 / ${Number(c.ROAMING_FEE ?? c.ROAMING ?? 0).toLocaleString()}원</span>
+    <b>총 청구액</b><span><b>${c.TOTAL == null ? '-' : Number(c.TOTAL).toLocaleString() + '원'}</b></span>
+    <b>자동이체 카드</b><span class="mono">${c.CARD || '-'}</span>
+    <b>응답 시간</b><span class="mono">C레거시=${lms} | Oracle=${nms}</span>`;
+  const badge = document.getElementById('parityBadge');
+  const src = document.getElementById('srcBadge');
+  src.textContent = '원장: ' + (res.source || '-') + (res.fallback ? ' (대체 응답)' : '');
+  src.className = 'badge ' + (res.fallback ? 'b-amber' : 'b-blue');
+  if (res.mode === 'SHADOW') {
+    badge.textContent = res.parityMatch ? 'SHADOW 일치 ✅' : 'SHADOW 불일치 ⚠';
+    badge.className = 'badge ' + (res.parityMatch ? 'b-green' : 'b-red');
+  } else {
+    badge.textContent = res.mode;
+    badge.className = 'badge b-blue';
+  }
+  document.getElementById('diffMsg').innerHTML =
+    (res.fallback ? `⚠ ${res.source === 'ORACLE' ? 'C 레거시' : 'Oracle'} 응답 불가 → ${res.source} 데이터로 대체 표시 (검증 전 데이터)<br>` : '') +
+    (res.mode === 'SHADOW' && !res.parityMatch ? '불일치 필드: ' + esc(res.diffDetail) : '');
+  const lg = res.legacy;
+  document.getElementById('rawTg').textContent = lg
+    ? `→ REQ [${lg.rawRequest}]\n← RES [${lg.rawResponse}]\n   RES_CODE=${lg.resCode}  ${lg.latencyMs}ms`
+    : '(이 모드에서는 레거시를 호출하지 않음)';
+}
+
+async function updateCard() {
+  const phone = document.getElementById('phoneInput').value.trim();
+  const cardNumber = document.getElementById('cardInput').value.trim();
+  const res = await (await fetch('/api/crm/customer/' + encodeURIComponent(phone) + '/card', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({cardNumber, actor: 'agent1'})
+  })).json();
+  const msg = document.getElementById('cardMsg');
+  msg.style.color = res.ok ? (res.parityMatch ? '#047857' : '#b45309') : '#b91c1c';
+  msg.textContent = res.ok
+    ? `완료: ${res.cardMasked} — 원장(${res.sor}) 먼저 반영, 반대편 동기화 ${res.parityMatch ? '성공' : '실패 → 대사 필요'} (Oracle=${res.oracleUpdated}, C=${res.legacyResCode})`
+    : `실패: ${res.error} (반대편은 변경하지 않음)`;
+  lookupCustomer();
+}
+
+async function selectCall(callId) {
+  let call = cachedCalls.find(c => c.CALL_ID === callId);
+  if (!call) {   // 최근 30건 밖의 통화 (딥링크/과거 이력)
+    const r = await fetch('/api/crm/calls/' + encodeURIComponent(callId));
+    if (!r.ok) return;
+    call = await r.json();
+  }
+  selectedCallId = callId;
+  document.getElementById('selectedCall').textContent = `CALL_ID=${call.CALL_ID} (${call.PBX_NODE})`;
+  document.getElementById('phoneInput').value = call.CALLER;
+  lookupCustomer();
+  document.getElementById('aiIntent').textContent = call.INTENT || '-';
+  document.getElementById('aiRec').textContent = call.AI_RECOMMEND || '-';
+  document.getElementById('aiSum').innerHTML = esc(call.AI_SUMMARY || '-') +
+    (call.SUMMARY_ENGINE ? ` <span class="badge ${String(call.SUMMARY_ENGINE).startsWith('LLM') ? 'b-blue' : ''}" style="${String(call.SUMMARY_ENGINE).startsWith('LLM') ? '' : 'background:#e2e8f0;color:#475569'}">${esc(call.SUMMARY_ENGINE)}${call.SUMMARY_MS ? ' ' + (call.SUMMARY_MS / 1000).toFixed(1) + 's' : ''}</span>` : '');
+
+  const utts = await (await fetch('/api/crm/calls/' + encodeURIComponent(callId) + '/utterances')).json();
+  document.getElementById('uttBox').innerHTML = utts.length
+    ? utts.map(u => `<div class="utt ${u.ROLE}"><b>[${u.ROLE} ${u.T_START}s]</b> ${esc(u.TEXT_MASKED)} <span class="mono" style="color:#64748b">(${u.LATENCY_MS}ms)</span></div>`).join('')
+    : '저장된 발화가 없습니다.';
+
+  if (call.RECORDING_PATH) {
+    document.getElementById('audioPlayer').src = '/api/recordings/' + encodeURIComponent(callId) + '/play?actor=agent1';
+  }
+}
+
+function showTab(t) {
+  currentTab = t;
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('primary', b.getAttribute('onclick').includes("'" + t + "'")));
+  renderTab();
+}
+
+async function renderTab() {
+  const el = document.getElementById('tabContent');
+  if (currentTab === 'calls') {
+    el.innerHTML = `<table><thead><tr><th>CALL_ID</th><th>PBX</th><th>발신번호</th><th>상태</th><th>통화(초)</th><th>AI 의도</th><th>PII 마스킹</th><th>암호화</th><th>요약 엔진</th><th>AI 요약</th></tr></thead><tbody>` +
+      cachedCalls.map(c => `<tr onclick="selectCall('${c.CALL_ID}')"><td class="mono">${c.CALL_ID}</td><td>${c.PBX_NODE}</td><td>${c.CALLER}</td><td>${c.STATUS}</td><td>${c.DURATION_SEC ?? 0}</td><td>${c.INTENT || '-'}</td><td>${c.PII_MASKED_CNT}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
+      `</tbody></table>`;
+  } else if (currentTab === 'mig') {
+    const rows = await (await fetch('/api/crm/migration-logs')).json();
+    el.innerHTML = `<table><thead><tr><th>ID</th><th>CALL_ID</th><th>TR_CODE</th><th>PHONE</th><th>MODE</th><th>C 레거시(ms)</th><th>Oracle(ms)</th><th>정합성</th><th>상세</th></tr></thead><tbody>` +
+      rows.map(r => `<tr><td>${r.ID}</td><td class="mono">${r.CALL_ID||'-'}</td><td>${r.TR_CODE}</td><td>${r.PHONE}</td><td>${r.MODE_NAME}</td><td>${r.LEGACY_MS??'-'}</td><td>${r.NEXTGEN_MS??'-'}</td><td>${r.PARITY_MATCH==='Y'?'✅ 일치':r.PARITY_MATCH==='P'?'⏸ 비교불가':'⚠ 불일치'}</td><td>${esc(r.DIFF_DETAIL)}</td></tr>`).join('') +
+      `</tbody></table>`;
+  } else if (currentTab === 'audit') {
+    const rows = await (await fetch('/api/crm/audit-logs')).json();
+    el.innerHTML = `<table><thead><tr><th>ID</th><th>수행자</th><th>행위</th><th>대상</th><th>상세</th><th>시각</th></tr></thead><tbody>` +
+      rows.map(r => `<tr><td>${r.ID}</td><td>${r.ACTOR}</td><td><b>${r.ACTION}</b></td><td class="mono">${r.TARGET_ID}</td><td>${r.DETAIL}</td><td class="mono">${r.CREATED_AT}</td></tr>`).join('') +
+      `</tbody></table>`;
+  } else if (currentTab === 'plan') {
+    const res = await (await fetch('/api/ops/explain-plan')).json();
+    const box = (k, title) => `<div style="flex:1;min-width:0"><b>${title}</b> — 평균 <b>${res[k].avgMs}ms</b> (${res[k].rows} rows)
+      <pre class="mono" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;overflow:auto;">${res[k].plan.join('\n')}</pre></div>`;
+    el.innerHTML = `<div style="margin-bottom:6px">TB_CALL_HISTORY ${Number(res.totalRows).toLocaleString()}건, CALLER=${res.caller} 최근순 조회 (각 20회 평균)</div>
+      <div style="display:flex;gap:10px">${box('index','① 옵티마이저 기본 (IDX_CALL_CALLER_DT)')}${box('full','② FULL 힌트 강제')}</div>`;
+  }
+}
+
+// 딥링크: ?call=<CALL_ID>&tab=calls|mig|audit|plan (데모/장애 티켓에서 바로 열기)
+const qs = new URLSearchParams(location.search);
+if (qs.get('tab')) showTab(qs.get('tab'));
+if (qs.get('phone')) document.getElementById('phoneInput').value = qs.get('phone');
+refreshAll().then(() => { if (qs.get('call')) selectCall(qs.get('call')); else lookupCustomer(); });
+setInterval(refreshAll, 5000);
+</script>
+</body>
+</html>

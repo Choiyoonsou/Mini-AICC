@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini AICC 데모 콘솔</title>
+<style>
+  :root {
+    --bg: #111217; --panel: #181b1f; --line: #2a2e35; --text: #e6e8eb; --muted: #9aa1ab;
+    --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d; --accent: #338ced;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg);
+         color: var(--text); font: 13px/1.5 -apple-system, "Pretendard", "Noto Sans KR", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  header nav { margin-left: auto; display: flex; gap: 14px; }
+  header a { color: var(--muted); text-decoration: none; font-size: 12px; }
+  header a:hover { color: var(--text); }
+  main { flex: 1; display: grid; grid-template-columns: 400px 1fr; min-height: 0; }
+  aside { border-right: 1px solid var(--line); overflow-y: auto; padding: 14px; display: flex;
+          flex-direction: column; gap: 14px; }
+  section h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted);
+               letter-spacing: .02em; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+
+  /* 구성도 */
+  .topo { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+  .tier { display: flex; gap: 8px; }
+  .node { flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; background: #1f2329; }
+  .node .name { font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .node .meta { color: var(--muted); font-size: 11px; }
+  .node.down { border-color: var(--crit); background: #2a1719; }
+  .node.isolated { border-color: var(--warn); }
+  .st { font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .st.up { color: var(--good); } .st.down { color: var(--crit); } .st.iso { color: var(--warn); }
+  .arrow { color: var(--muted); font-size: 11px; text-align: center; }
+  .arrow.split { display: flex; justify-content: space-around; }
+
+  /* 시나리오 */
+  .group { margin-bottom: 10px; }
+  .group:last-child { margin-bottom: 0; }
+  .group .label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  button { font: inherit; color: var(--text); background: #252a31; border: 1px solid #353b44;
+           border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1d4f8f; border-color: #2a65ad; }
+  button.danger { background: #4a1c1e; border-color: #7a2a2c; }
+  button.ok { background: #183d22; border-color: #24602f; }
+  button:disabled { opacity: .5; cursor: wait; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  select { font: inherit; color: var(--text); background: #252a31; border: 1px solid #353b44;
+           border-radius: 6px; padding: 5px 6px; }
+
+  .alerts .a { display: flex; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+  .alerts .a:last-child { border-bottom: 0; }
+  .sev { font-weight: 600; min-width: 74px; }
+  .sev.critical, .sev.major { color: var(--crit); } .sev.warning { color: var(--warn); }
+  .none { color: var(--muted); }
+  .log { font-family: ui-monospace, Menlo, monospace; font-size: 11px; max-height: 220px; overflow-y: auto; }
+  .log div { padding: 2px 0; }
+  .log .t { color: var(--muted); margin-right: 6px; }
+  .log .critical { color: #ff8a8b; } .log .good { color: #6fdc80; }
+
+  /* 오른쪽 탭 */
+  .right { display: flex; flex-direction: column; min-height: 0; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .tabs button { border: 0; border-radius: 0; background: none; padding: 10px 18px; color: var(--muted);
+                 border-bottom: 2px solid transparent; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  iframe { flex: 1; border: 0; width: 100%; background: #fff; }
+  iframe.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mini AICC 데모 콘솔</h1>
+  <span class="sub">통신사 → SBC → PBX(이중화) → 상담원 · 실시간 STT · 관측성</span>
+  <nav>
+    <a id="lnk-agent" target="_blank">상담원 화면 ↗</a>
+    <a id="lnk-crm" target="_blank">CRM ↗</a>
+    <a id="lnk-grafana" target="_blank">Grafana ↗</a>
+    <a id="lnk-prom" target="_blank">Prometheus 알람 ↗</a>
+  </nav>
+</header>
+<main>
+  <aside>
+    <section>
+      <h2>시스템 구성 · 실시간 상태</h2>
+      <div class="card topo" id="topo"></div>
+    </section>
+
+    <section>
+      <h2>시나리오</h2>
+      <div class="card">
+        <div class="group">
+          <div class="label">정상 업무</div>
+          <div class="btns">
+            <button class="primary" data-s="call?n=1">상담 통화 1건</button>
+            <select id="n"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>
+            <button class="primary" id="load">동시 통화 발신</button>
+          </div>
+          <div class="hint">상담원 화면에 실시간 전사 · 대시보드에서 PBX1/PBX2 라운드로빈, STT 지연·CPU 증가 확인</div>
+        </div>
+        <div class="group">
+          <div class="label">장애 ① PBX1 다운 → SBC 자동 페일오버</div>
+          <div class="btns">
+            <button class="danger" data-s="pbx1_down">PBX1 장애</button>
+            <button class="ok" data-s="pbx1_up">PBX1 복구</button>
+          </div>
+          <div class="hint">헬스체크 실패 → PBX1 분배 제외(PbxDown 알람) → 신규 호는 PBX2 로만. 통화 중이던 PBX1 호는 끊김</div>
+        </div>
+        <div class="group">
+          <div class="label">장애 ② STT 서버 다운 → 통화는 유지</div>
+          <div class="btns">
+            <button class="danger" data-s="stt_down">STT 장애</button>
+            <button class="ok" data-s="stt_up">STT 복구</button>
+          </div>
+          <div class="hint">상담 통화는 정상 연결, 전사만 중단(SttDown 알람). AI 부가서비스 장애 격리 확인</div>
+        </div>
+        <div class="group">
+          <div class="label">장애 ④ CTI/CRM API(Java) 다운 → 통화·전사는 유지</div>
+          <div class="btns">
+            <button class="danger" data-s="crm_down">CRM 장애</button>
+            <button class="ok" data-s="crm_up">CRM 복구</button>
+          </div>
+          <div class="hint">STT 는 비동기 큐 + 서킷브레이커로 계속 전사, CRM 이력만 누락(CrmApiDown·SttCrmWebhookFailing 알람)</div>
+        </div>
+        <div class="group">
+          <div class="label">장애 ⑤ C 레거시 영업전산망 다운 / 지연 (차세대 전환 중)</div>
+          <div class="btns">
+            <button class="danger" data-s="legacy_down">레거시 다운</button>
+            <button class="danger" data-s="legacy_slow_on">지연 +1.5s</button>
+            <button class="ok" data-s="legacy_up">기동</button>
+            <button class="ok" data-s="legacy_slow_off">지연 해제</button>
+          </div>
+          <div class="hint">서킷브레이커 OPEN → 레거시 호출 차단, Screen Pop 은 Oracle 대체 응답(검증 전 표시). 상세는 CRM 탭 전환 관리</div>
+        </div>
+        <div class="group">
+          <div class="label">장애 ③ 내부망 패킷 손실 5% (PBX 송신 구간)</div>
+          <div class="btns">
+            <button class="danger" data-s="loss_on">손실 주입</button>
+            <button class="ok" data-s="loss_off">해제</button>
+          </div>
+          <div class="hint">통화 중 주입 → STT RTP 손실률 상승(RtpLossHigh 알람), 인식 품질 저하</div>
+        </div>
+        <div class="group">
+          <div class="btns"><button data-s="reset">전체 원복</button></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>발생 중 알람 <span id="alert-n"></span></h2>
+      <div class="card alerts" id="alerts"></div>
+    </section>
+
+    <section>
+      <h2>이벤트 로그</h2>
+      <div class="card log" id="log"></div>
+    </section>
+  </aside>
+
+  <div class="right">
+    <div class="tabs">
+      <button class="on" data-tab="agent">상담원 화면 (실시간 전사)</button>
+      <button data-tab="crm">통합 상담 CRM (Java · Oracle)</button>
+      <button data-tab="grafana">운영 대시보드 (Grafana)</button>
+    </div>
+    <iframe id="f-agent"></iframe>
+    <iframe id="f-crm" class="hidden"></iframe>
+    <iframe id="f-grafana" class="hidden"></iframe>
+  </div>
+</main>
+
+<script>
+const H = location.hostname;
+const URLS = {
+  agent: `http://${H}:8080/`,
+  crm: `http://${H}:8090/`,
+  grafana: `http://${H}:3000/d/mini-aicc/?orgId=1&kiosk&refresh=5s&theme=dark`,
+  prom: `http://${H}:9091/alerts`,
+};
+const $ = s => document.querySelector(s);
+$("#lnk-agent").href = URLS.agent; $("#lnk-crm").href = URLS.crm; $("#lnk-grafana").href = URLS.grafana; $("#lnk-prom").href = URLS.prom;
+$("#f-agent").src = URLS.agent;
+let grafanaLoaded = false;
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  const t = b.dataset.tab;
+  $("#f-agent").classList.toggle("hidden", t !== "agent");
+  $("#f-crm").classList.toggle("hidden", t !== "crm");
+  $("#f-grafana").classList.toggle("hidden", t !== "grafana");
+  if (t === "crm" && !$("#f-crm").src) $("#f-crm").src = URLS.crm;
+  if (t === "grafana" && !grafanaLoaded) { $("#f-grafana").src = URLS.grafana; grafanaLoaded = true; }
+});
+
+async function run(s, btn) {
+  btn.disabled = true;
+  try { await fetch(`/api/scenario/${s}`, { method: "POST" }); } finally { setTimeout(() => btn.disabled = false, 800); }
+  refresh();
+}
+document.querySelectorAll("button[data-s]").forEach(b => b.onclick = () => run(b.dataset.s, b));
+$("#load").onclick = e => run(`call?n=${$("#n").value}`, e.target);
+
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const clock = t => new Date(t * 1000).toLocaleTimeString("ko-KR", { hour12: false, timeZone: "Asia/Seoul" });
+
+function node(name, running, meta = "", isolated = false) {
+  const cls = !running ? "down" : isolated ? "isolated" : "";
+  const st = !running ? '<span class="st down">● DOWN</span>'
+           : isolated ? '<span class="st iso">▲ 분배 제외</span>' : '<span class="st up">● UP</span>';
+  return `<div class="node ${cls}"><div class="name">${name}${st}</div>${meta ? `<div class="meta">${meta}</div>` : ""}</div>`;
+}
+
+function render(s) {
+  const run = n => s.containers[n] === "running";
+  const pbxIso = p => s.pbx_up[p] === false;
+  const p95 = s.stt_p95 == null ? "-" : `${s.stt_p95.toFixed(1)}s`;
+  $("#topo").innerHTML = `
+    <div class="tier">${node("고객 · 통신사망", run("customer"), "SIPp 발신기 10.10.1.10")}</div>
+    <div class="arrow">↓ SIP / RTP</div>
+    <div class="tier">
+      ${node("SBC 시그널링", run("sbc"), `Kamailio · 통과 통화 ${s.sbc_calls ?? 0}`)}
+      ${node("SBC 미디어", run("rtpengine"), "rtpengine")}
+    </div>
+    <div class="arrow">↓ 라운드로빈 · OPTIONS 헬스체크</div>
+    <div class="tier">
+      ${node("PBX1", run("pbx"), "Asterisk 10.10.2.30", run("pbx") && pbxIso("pbx1"))}
+      ${node("PBX2", run("pbx2"), "Asterisk 10.10.2.31", run("pbx2") && pbxIso("pbx2"))}
+    </div>
+    <div class="arrow split"><span>↓ 상담원 연결</span><span>↓ 음성 포크 (ARI)</span></div>
+    <div class="tier">
+      ${node("상담원", run("agent"), "SIPp 단말")}
+      ${node("STT 서버", run("stt"), `전사 중 ${s.stt_calls} · p95 ${p95}`)}
+    </div>
+    <div class="arrow">↓ 이벤트 웹훅 (비동기 큐 · 마스킹본만) · CRM 수신 ${s.crm_events.ok} / 유실 ${s.crm_events.lost}</div>
+    <div class="tier">
+      ${node("CTI/CRM API", run("crm-api") && s.targets["crm-api"] !== false, `Spring Boot · 전환 ${s.migration_mode}`)}
+      ${node("Oracle DB", run("oracle"), "23ai Free · 차세대 원장")}
+    </div>
+    <div class="arrow">↓ TCP 고정길이 전문 · 서킷 ${s.legacy_circuit}${s.legacy_slow ? ' · <span style="color:var(--crit)">지연 +1.5s 주입 중</span>' : ''}</div>
+    <div class="tier">
+      ${node("C 레거시 영업전산망", run("legacy-billing") && s.targets["legacy"] !== false, "Proframe 스타일 데몬", run("legacy-billing") && s.legacy_circuit === "OPEN")}
+      ${node("LLM (요약)", run("ollama"), "qwen2.5 0.5B · CPU 2코어")}
+    </div>
+    <div class="arrow">↓ 메트릭 · 로그</div>
+    <div class="tier">
+      ${node("Prometheus", run("prometheus") && s.prometheus_ok, "알람 22종")}
+      ${node("Grafana · Loki", run("grafana") && run("loki"), "대시보드 · 로그")}
+    </div>
+    ${s.netem ? '<div class="arrow" style="color:var(--crit)">▲ 내부망 패킷 손실 5% 주입 중</div>' : ""}`;
+
+  $("#alert-n").textContent = s.alerts.length ? `(${s.alerts.length})` : "";
+  $("#alerts").innerHTML = s.alerts.length
+    ? s.alerts.map(a => `<div class="a"><span class="sev ${a.severity}">${a.severity === "warning" ? "▲" : "●"} ${a.severity}</span>
+         <span>${esc(a.name)}${a.pbx ? ` · ${esc(a.pbx)}` : ""}</span></div>`).join("")
+    : '<div class="none">✓ 발생 중인 알람 없음</div>';
+
+  $("#log").innerHTML = s.events.map(e =>
+    `<div class="${e.level}"><span class="t">${clock(e.t)}</span>${esc(e.msg)}</div>`).join("");
+}
+
+async function refresh() {
+  try { render(await (await fetch("/api/state")).json()); } catch (e) { /* 재시도 */ }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

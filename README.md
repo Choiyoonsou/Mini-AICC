@@ -1,0 +1,90 @@
+# mini AICC
+
+통신사 착신 호가 **SBC → PBX(이중화)/IVR → 상담원** 으로 연결되고, 통화 음성을 **실시간 STT** 로 변환하는
+AICC 축소판. 운영 관점(모니터링, 장애 분석, 용량 산정, 이중화, 자동화)까지 다룬다.
+
+## 웹 화면 (데모는 브라우저 하나로)
+
+| 화면 | 주소 | 내용 |
+|---|---|---|
+| **데모 콘솔** | http://localhost:8000 | 실시간 구성도, 시나리오 버튼(통화 발신·장애 주입·복구), 알람, 이벤트 로그 + 아래 두 화면을 탭으로 통합 |
+| 상담원 화면 | http://localhost:8080 | 고객/상담원 실시간 전사, 개인정보 마스킹 표시 |
+| 통합 상담 CRM | http://localhost:8090 | Java/Oracle: Screen Pop 고객원장, CTI 상태, 상담이력·LLM 요약, 암호화 녹취 청취, 감사로그, 실행계획 비교, **차세대 전환 관리**(LEGACY→SHADOW→NEXTGEN, 게이트, 대사, 전문 원문) |
+| 운영 대시보드 | http://localhost:3000 | Grafana: PBX 상태, 착신 분배, STT 지연/대기열, CPU, 알람, 로그 |
+| 알람 규칙 | http://localhost:9091/alerts | Prometheus 알람 22종 |
+
+## 구성
+| 서비스 | 역할 | 기술 |
+|---|---|---|
+| sbc | SBC 시그널링 (외부/내부망 분리, ACL, 플러딩 방어, PBX 헬스체크·페일오버) | Kamailio 5.7 |
+| rtpengine | SBC 미디어 앵커링 | rtpengine 11.5 |
+| pbx / pbx2 | PBX / IVR, Active-Active 이중화 | Asterisk 20 (PJSIP, ARI) |
+| stt | 미디어 포크 수신 → 실시간 STT → 마스킹 → 상담원 화면, 녹취 | Python, faster-whisper, webrtcvad |
+| customer / agent | 고객 / 상담원 단말, 부하 발생기 | SIPp 3.7 |
+| prometheus / grafana | 메트릭 수집·알람 / 대시보드 | Prometheus 3, Grafana 11 |
+| loki / alloy | 로그 수집·검색 (ELK 대체: 메모리 제약) | Loki 3, Grafana Alloy |
+| cadvisor | 컨테이너 CPU/메모리 | cAdvisor |
+| crm-api | CTI/CRM API: STT 이벤트 수신, Screen Pop, 상담이력, 녹취 AES-256-GCM 암호화·청취 통제 | Java 21, Spring Boot 3.3, JdbcTemplate |
+| oracle | 상담이력·발화·고객원장·감사로그(append-only), 전환 모드 | Oracle Database 23ai Free |
+| legacy-billing | 레거시 영업전산망 (TCP 128B/256B 고정길이 전문, 고정길이 레코드 원장 파일) | C (pthread, POSIX socket) |
+| ollama | 통화 종료 후 상담 요약 (구조화 추출 + 검증, STT 부하 연동 지연 실행) | qwen2.5 0.5B, CPU 2코어 |
+| console | 데모 콘솔 (Docker API 로 시나리오 실행) | Python aiohttp |
+
+## 실행
+```bash
+# 최초 1회: 비밀값 생성 (.env 는 공유 금지. 운영은 Vault/KMS 주입)
+printf 'ORACLE_PASSWORD=%s\nAICC_DB_PASSWORD=%s\nRECORDING_AES_KEY=%s\n' \
+  "Sys$(openssl rand -hex 8)" "Aicc$(openssl rand -hex 8)" "$(openssl rand -base64 32)" > .env && chmod 600 .env
+docker compose up -d --build
+./scripts/gen_audio.sh                 # 상담 대화 TTS 음원 생성 (최초 1회)
+# -> http://localhost:8000
+```
+
+## CLI
+```bash
+./scripts/call.sh                      # 1콜 (상담 대화 76초)
+CPS=4 ./scripts/call.sh 4 4            # 동시 4콜
+python3 scripts/aicc_check.py          # 일일 점검 (종료코드 0/1/2 = OK/WARN/CRIT)
+python3 scripts/loadtest.py 1,2,3,4,6  # 용량 측정 -> docs/capacity_raw.md
+python3 scripts/drill.py pbx|stt|loss|crm|legacy  # 장애 훈련 + 타임라인
+python3 scripts/crm_replay.py [YYYYMMDD]   # CRM 장애 중 누락된 상담이력 재적재 + 평문 녹취 암호화 (멱등)
+./scripts/migration_demo_reset.sh          # 차세대 전환 데모 초기화 (LEGACY + 데이터 결함 2종 재현)
+docker run --rm --network mini-aicc_core_net -v $PWD:/w:ro python:3.12-slim \
+  python -I /w/scripts/eval_llm.py qwen2.5:0.5b qwen2.5:1.5b   # 요약 LLM 모델 비교 평가
+docker exec stt python /srv/tools/eval_asr.py   # ASR 설정별 인식률(CER) 비교
+
+./scripts/capture.sh start mycall      # SBC 외부/내부망 패킷 캡처
+./scripts/capture.sh stop              # -> captures/mycall.pcap
+./scripts/capture.sh sngrep            # 실시간 SIP 래더 (q 로 종료)
+```
+
+## 운영 명령
+```bash
+docker exec sbc kamcmd dispatcher.list           # PBX 헬스 상태 (AP=정상, I*=비활성)
+docker exec sbc kamcmd rtpengine.show all        # rtpengine 연결 상태
+docker exec pbx asterisk -rx "pjsip show contacts"
+docker logs -f sbc | grep -E "INBOUND|DISPATCH|FAILOVER|ACL|PIKE"
+docker logs -f stt | grep -vE "httpx"           # 포크/인식 결과/지연
+curl -s localhost:8080/healthz                    # STT 상태 (ASR 로딩, PBX 별 ARI 연결)
+ls recordings/$(date +%Y%m%d)/                    # 녹취(*.wav.enc 암호화) + 전사(JSON, 마스킹본)
+curl -s localhost:8090/actuator/health            # CRM API + Oracle 연결
+curl -s localhost:8090/api/crm/cutover-readiness  # NEXTGEN 전환 게이트 (SHADOW 일치율)
+
+# K8s (kind) — crm-api 를 K8s 에도 배포 (http://localhost:8091, compose 판 8090 과 같은 Oracle 공유)
+kind create cluster --config k8s/kind-config.yaml && docker network connect --ip 10.10.2.80 mini-aicc_core_net aicc-control-plane
+./scripts/ci_local.sh --deploy                    # CI(테스트·C 전문·매니페스트) 통과 시 배포
+./scripts/k8s_deploy.sh v9                        # 배포: 롤아웃 게이트 + 스모크 + 실패 시 자동 롤백
+./scripts/k8s_deploy.sh v10 --fault db            # 장애 릴리스 재현 (crash | db) -> 자동 롤백
+python3 scripts/k8s_rolling_probe.py --seconds 60 # 배포 중 무중단 측정 (다른 터미널에서 배포)
+kubectl --context kind-aicc -n aicc get pods -L version
+docker exec crm-api sh -c "printf '%-128s' HEALTH | nc 10.10.2.71 7000"   # C 레거시 HEALTH 전문
+source .env && docker exec -it oracle sqlplus AICC/$AICC_DB_PASSWORD@FREEPDB1
+```
+
+## 진행
+- [x] Day 1 — 착신 호 경로 (SBC/PBX/IVR/상담원), 패킷 분석 → [docs/day1.md](docs/day1.md)
+- [x] Day 2 — 통화 음성 포크 → 실시간 STT → 상담원 화면, 녹취, 개인정보 마스킹 → [docs/day2.md](docs/day2.md)
+- [x] Day 3 — PBX 이중화, 관측성(Prometheus/Grafana/Loki), 용량 산정, 장애 훈련, 운영 자동화, 데모 콘솔 → [docs/day3.md](docs/day3.md)
+- [x] Day 4 — Java Spring CTI/CRM + Oracle, STT 연동(비동기·장애 격리), 녹취 암호화·접근 통제·감사, 인덱스 튜닝, CRM 장애 훈련/재적재 → [docs/day4.md](docs/day4.md)
+- [x] Day 5 — C 레거시 전문 데몬, Strangler Fig 전환(SHADOW·게이트·대사·롤백), 레거시 장애 훈련(서킷브레이커), CPU LLM 요약(모델 평가·환각 검증·STT 부하 연동) → [docs/day5.md](docs/day5.md)
+- [x] Day 6 — kind K8s 배포(crm-api), 무중단 롤링(preStop·graceful 유무 2.5%→0%), 장애 릴리스 자동 롤백, startupProbe 로 설정오류 차단(34%→0%), CI(GitHub Actions + 로컬 러너) → [docs/day6.md](docs/day6.md)

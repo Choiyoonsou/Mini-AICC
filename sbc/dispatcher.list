@@ -1,0 +1,4 @@
+# setid destination flags priority attrs
+# PBX 이중화 풀 (Active-Active 라운드로빈 + 장애 시 자동 페일오버)
+1 sip:10.10.2.30:5060 0 0 name=pbx1
+1 sip:10.10.2.31:5060 0 0 name=pbx2

@@ -1,0 +1,17 @@
+# 비밀값 — 절대 커밋 금지
+.env
+*.key
+k8s/secret*.yaml
+
+# 대용량 / 개인정보 (녹취·패킷·모델)
+models/
+recordings/
+captures/
+*.pcap
+
+# 빌드 산출물
+crm-api/target/
+__pycache__/
+*.pyc
+.venv/
+

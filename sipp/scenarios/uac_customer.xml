@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE scenario SYSTEM "sipp.dtd">
+
+<!--
+  고객(통신사 망) -> SBC -> 대표번호 [service] 착신 시나리오
+  - 200 OK 이후 /audio/customer.wav (8kHz mu-law) 를 RTP 로 송출
+  - -d <ms> 동안 통화 유지 후 BYE
+-->
+<scenario name="customer_call">
+
+  <send retrans="500">
+    <![CDATA[
+
+      INVITE sip:[service]@[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      From: "Customer" <sip:0101234[call_number]@[local_ip]:[local_port]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>
+      Call-ID: [call_id]
+      CSeq: 1 INVITE
+      Contact: <sip:customer@[local_ip]:[local_port]>
+      Max-Forwards: 70
+      Subject: miniAICC test call
+      Content-Type: application/sdp
+      Content-Length: [len]
+
+      v=0
+      o=customer 53655765 2353687637 IN IP[local_ip_type] [local_ip]
+      s=-
+      c=IN IP[media_ip_type] [media_ip]
+      t=0 0
+      m=audio [rtpstream_audio_port] RTP/AVP 0 101
+      a=rtpmap:0 PCMU/8000
+      a=rtpmap:101 telephone-event/8000
+      a=fmtp:101 0-15
+      a=ptime:20
+      a=sendrecv
+
+    ]]>
+  </send>
+
+  <recv response="100" optional="true" />
+  <recv response="180" optional="true" />
+  <recv response="183" optional="true" />
+  <!-- 실패 응답은 별도 처리 -->
+  <recv response="403" optional="true" next="fail" />
+  <recv response="404" optional="true" next="fail" />
+  <recv response="480" optional="true" next="fail" />
+  <recv response="486" optional="true" next="fail" />
+  <recv response="488" optional="true" next="fail" />
+  <recv response="503" optional="true" next="fail" />
+  <recv response="200" rtd="true" rrs="true" />
+
+  <send>
+    <![CDATA[
+
+      ACK [next_url] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      [routes]
+      From: "Customer" <sip:0101234[call_number]@[local_ip]:[local_port]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>[peer_tag_param]
+      Call-ID: [call_id]
+      CSeq: 1 ACK
+      Contact: <sip:customer@[local_ip]:[local_port]>
+      Max-Forwards: 70
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <!-- 고객 음성 송출: rtp_stream="파일,반복횟수(-1=무한),payload type" -->
+  <nop>
+    <action>
+      <exec rtp_stream="/audio/customer.wav,1,0" />
+    </action>
+  </nop>
+
+  <!-- 통화 유지 (-d 옵션) -->
+  <pause />
+
+  <send retrans="500">
+    <![CDATA[
+
+      BYE [next_url] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch]
+      [routes]
+      From: "Customer" <sip:0101234[call_number]@[local_ip]:[local_port]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>[peer_tag_param]
+      Call-ID: [call_id]
+      CSeq: 2 BYE
+      Contact: <sip:customer@[local_ip]:[local_port]>
+      Max-Forwards: 70
+      Content-Length: 0
+
+    ]]>
+  </send>
+
+  <recv response="200" crlf="true" next="end" />
+
+  <!-- 실패 호: ACK 후 실패로 집계 -->
+  <label id="fail" />
+  <send>
+    <![CDATA[
+
+      ACK sip:[service]@[remote_ip]:[remote_port] SIP/2.0
+      Via: SIP/2.0/[transport] [local_ip]:[local_port];branch=[branch-1]
+      From: "Customer" <sip:0101234[call_number]@[local_ip]:[local_port]>;tag=[pid]SIPpTag00[call_number]
+      To: <sip:[service]@[remote_ip]:[remote_port]>[peer_tag_param]
+      Call-ID: [call_id]
+      CSeq: 1 ACK
+      Max-Forwards: 70
+      Content-Length: 0
+
+    ]]>
+  </send>
+  <nop>
+    <action>
+      <error message="call rejected" />
+    </action>
+  </nop>
+
+  <label id="end" />
+
+  <ResponseTimeRepartition value="50, 100, 200, 500, 1000, 2000, 5000" />
+  <CallLengthRepartition value="1000, 5000, 10000, 30000, 60000" />
+
+</scenario>
