@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/e1707d88-df82-4143-8197-ef86a3e8c91e
+
 # mini Agentic AICC
 
 **Agentic AICC(AI 컨택센터) 축소판.** AI 상담원이 전화를 먼저 받아 업무 위험도를 판단하고,
