@@ -37,6 +37,24 @@ flowchart LR
 | 운영 대시보드 | http://localhost:3000 | Grafana: PBX 상태, 착신 분배, STT 지연/대기열, CPU, 알람, 로그 |
 | 알람 규칙 | http://localhost:9091/alerts | Prometheus 알람 22종 |
 
+## 모니터링 · 데이터 흐름
+
+통화 한 건이 지나가는 경로와 그때의 지표를 실시간으로 볼 수 있다. 맨 위 사진이 AI 상담 통화의 호 흐름도이고, 아래는 상담원 구간과 운영 화면이다.
+
+**Grafana 운영 대시보드**: 각 서비스의 지표를 Prometheus 가 수집하고 Grafana 가 표시한다 (로그는 Loki).
+PBX 2대의 착신 분배, STT 지연·대기열, CPU, RTP 손실률을 한 화면에서 본다.
+아래는 동시 2콜 부하 시험 중 화면으로, STT 지연 p95 가 기준선(점선, 5초)을 넘어 `SttLatencyHigh` 알람이 발생한 상태다.
+
+![Grafana 운영 대시보드](docs/images/grafana_live.png)
+
+**데모 콘솔**: 왼쪽은 고객 → SBC → PBX → STT → CRM → 레거시 원장 순서의 구성도와 서비스별 상태, 오른쪽은 실시간 전사(전화번호·카드번호 마스킹)다.
+
+![데모 콘솔](docs/images/console_live.png)
+
+**상담원 CRM**: 봇이 상담원에게 넘기면 고객 원장과 봇 대화 내용, 이관 사유가 자동으로 뜬다.
+
+![상담원 CRM](docs/images/crm_bot_handoff.png)
+
 ## 구성
 | 서비스 | 역할 | 기술 |
 |---|---|---|
