@@ -143,6 +143,7 @@
 <script>
 let currentTab = 'calls';
 let selectedCallId = null;
+// 화면에 넣는 값은 모두 esc() 를 거친다. onclick="f('${값}')" 는 esc() 로도 막히지 않으므로 data-* 속성 + 이벤트 위임을 쓴다
 const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 
 // ---- 로그인 / API 호출 ----
@@ -219,7 +220,7 @@ async function renderUtterances(callId) {
   if (callId !== selectedCallId) return;
   const box = document.getElementById('uttBox');
   box.innerHTML = utts.length
-    ? utts.map(u => `<div class="utt ${u.ROLE}"><b>[${u.ROLE} ${u.T_START}s]</b> ${esc(u.TEXT_MASKED)} <span class="mono" style="color:#64748b">(${u.LATENCY_MS}ms)</span></div>`).join('')
+    ? utts.map(u => `<div class="utt ${esc(u.ROLE)}"><b>[${esc(u.ROLE)} ${esc(u.T_START)}s]</b> ${esc(u.TEXT_MASKED)} <span class="mono" style="color:#64748b">(${esc(u.LATENCY_MS)}ms)</span></div>`).join('')
     : '저장된 발화가 없습니다.';
   box.scrollTop = box.scrollHeight;
 }
@@ -237,7 +238,7 @@ function renderMigration(m) {
   document.getElementById('stepper').innerHTML = steps.map((s, i) =>
     `<span class="badge ${s === m.mode ? 'b-blue' : ''}" style="${s === m.mode ? '' : 'background:#e2e8f0;color:#475569'};padding:5px 10px;">${i + 1}. ${s}</span>`).join('<span style="color:#94a3b8">→</span>');
   document.getElementById('gateBox').innerHTML =
-    `<b>NEXTGEN 전환 게이트:</b> 최근 SHADOW ${g.window}건 중 일치 ${g.matched}건 = <b>${g.matchRate}%</b> (기준 ${g.threshold}%) → ` +
+    `<b>NEXTGEN 전환 게이트:</b> 최근 SHADOW ${esc(g.window)}건 중 일치 ${esc(g.matched)}건 = <b>${esc(g.matchRate)}%</b> (기준 ${esc(g.threshold)}%) → ` +
     (g.ready ? '<b style="color:#047857">✅ 전환 가능</b>' : `<b style="color:#b91c1c">⛔ ${esc(g.reason)}</b>`) +
     ` · LLM 요약: <span class="mono">${esc(m.llm)}</span>`;
   const cb = document.getElementById('cbBadge');
@@ -274,7 +275,7 @@ async function shadowTraffic() {
 async function reconcile(fix) {
   const r = await (await api(`/api/crm/reconcile?fix=${fix}`, {method: 'POST'})).json();
   document.getElementById('reconBox').innerHTML =
-    `<b>대사 ${fix ? '보정' : '점검'}:</b> 고객 ${r.checked}명 비교, 차이 ${r.diffCount}건, 보정 ${r.fixed}건` +
+    `<b>대사 ${fix ? '보정' : '점검'}:</b> 고객 ${esc(r.checked)}명 비교, 차이 ${esc(r.diffCount)}건, 보정 ${esc(r.fixed)}건` +
     (r.diffs.length ? '<br>' + r.diffs.map(d => `· ${esc(d.phone)}: ${esc(d.diff)} ${d.fixed ? '→ <b>' + esc(d.fixed) + '</b>' : ''}`).join('<br>') : ' — 차이 없음 ✅');
   refreshAll();
 }
@@ -286,12 +287,12 @@ async function lookupCustomer() {
   const lms = res.legacy ? res.legacy.latencyMs + 'ms' : '-';
   const nms = res.nextgen ? res.nextgen.latencyMs + 'ms' : '-';
   document.getElementById('custKv').innerHTML = `
-    <b>고객명</b><span>${c.NAME || '-'} (${c.PHONE || phone})</span>
-    <b>등급 / 요금제</b><span>${c.GRADE || '-'} / ${c.PLAN_NAME || c.PLAN || '-'}</span>
+    <b>고객명</b><span>${esc(c.NAME || '-')} (${esc(c.PHONE || phone)})</span>
+    <b>등급 / 요금제</b><span>${esc(c.GRADE || '-')} / ${esc(c.PLAN_NAME || c.PLAN || '-')}</span>
     <b>기본 / 로밍료</b><span>${Number(c.BASE_FEE ?? c.BASE ?? 0).toLocaleString()}원 / ${Number(c.ROAMING_FEE ?? c.ROAMING ?? 0).toLocaleString()}원</span>
     <b>총 청구액</b><span><b>${c.TOTAL == null ? '-' : Number(c.TOTAL).toLocaleString() + '원'}</b></span>
-    <b>자동이체 카드</b><span class="mono">${c.CARD || '-'}</span>
-    <b>응답 시간</b><span class="mono">C레거시=${lms} | Oracle=${nms}</span>`;
+    <b>자동이체 카드</b><span class="mono">${esc(c.CARD || '-')}</span>
+    <b>응답 시간</b><span class="mono">C레거시=${esc(lms)} | Oracle=${esc(nms)}</span>`;
   const badge = document.getElementById('parityBadge');
   const src = document.getElementById('srcBadge');
   src.textContent = '원장: ' + (res.source || '-') + (res.fallback ? ' (대체 응답)' : '');
@@ -304,7 +305,7 @@ async function lookupCustomer() {
     badge.className = 'badge b-blue';
   }
   document.getElementById('diffMsg').innerHTML =
-    (res.fallback ? `⚠ ${res.source === 'ORACLE' ? 'C 레거시' : 'Oracle'} 응답 불가 → ${res.source} 데이터로 대체 표시 (검증 전 데이터)<br>` : '') +
+    (res.fallback ? `⚠ ${res.source === 'ORACLE' ? 'C 레거시' : 'Oracle'} 응답 불가 → ${esc(res.source)} 데이터로 대체 표시 (검증 전 데이터)<br>` : '') +
     (res.mode === 'SHADOW' && !res.parityMatch ? '불일치 필드: ' + esc(res.diffDetail) : '');
   const lg = res.legacy;
   document.getElementById('rawTg').textContent = lg
@@ -362,6 +363,12 @@ function showTab(t) {
   renderTab();
 }
 
+// 이력 행 클릭 (표는 3초마다 다시 그려지므로 바깥 요소에 한 번만 건다)
+document.getElementById('tabContent').addEventListener('click', ev => {
+  const tr = ev.target.closest('tr[data-call]');
+  if (tr) selectCall(tr.dataset.call);
+});
+
 // AI 보이스봇(114) 호: 자동 해결 / 상담원 이관(부서 상담원) 표시
 function botBadge(c) {
   if (c.CHANNEL !== 'BOT') return '<span style="color:#64748b">상담원</span>';
@@ -374,23 +381,23 @@ async function renderTab() {
   const el = document.getElementById('tabContent');
   if (currentTab === 'calls') {
     el.innerHTML = `<table><thead><tr><th>CALL_ID</th><th>PBX</th><th>발신번호</th><th>채널</th><th>상태</th><th>통화(초)</th><th>AI 의도</th><th>PII 마스킹</th><th>암호화</th><th>요약 엔진</th><th>AI 요약</th></tr></thead><tbody>` +
-      cachedCalls.map(c => `<tr onclick="selectCall('${c.CALL_ID}')"><td class="mono">${c.CALL_ID}</td><td>${c.PBX_NODE}</td><td>${c.CALLER}</td><td>${botBadge(c)}</td><td>${c.STATUS}</td><td>${c.DURATION_SEC ?? 0}</td><td>${c.INTENT || '-'}</td><td>${c.PII_MASKED_CNT}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
+      cachedCalls.map(c => `<tr data-call="${esc(c.CALL_ID)}"><td class="mono">${esc(c.CALL_ID)}</td><td>${esc(c.PBX_NODE)}</td><td>${esc(c.CALLER)}</td><td>${botBadge(c)}</td><td>${esc(c.STATUS)}</td><td>${esc(c.DURATION_SEC ?? 0)}</td><td>${esc(c.INTENT || '-')}</td><td>${esc(c.PII_MASKED_CNT)}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'mig') {
     const rows = await (await api('/api/crm/migration-logs')).json();
     el.innerHTML = `<table><thead><tr><th>ID</th><th>CALL_ID</th><th>TR_CODE</th><th>PHONE</th><th>MODE</th><th>C 레거시(ms)</th><th>Oracle(ms)</th><th>정합성</th><th>상세</th></tr></thead><tbody>` +
-      rows.map(r => `<tr><td>${r.ID}</td><td class="mono">${r.CALL_ID||'-'}</td><td>${r.TR_CODE}</td><td>${r.PHONE}</td><td>${r.MODE_NAME}</td><td>${r.LEGACY_MS??'-'}</td><td>${r.NEXTGEN_MS??'-'}</td><td>${r.PARITY_MATCH==='Y'?'✅ 일치':r.PARITY_MATCH==='P'?'⏸ 비교불가':'⚠ 불일치'}</td><td>${esc(r.DIFF_DETAIL)}</td></tr>`).join('') +
+      rows.map(r => `<tr><td>${esc(r.ID)}</td><td class="mono">${esc(r.CALL_ID||'-')}</td><td>${esc(r.TR_CODE)}</td><td>${esc(r.PHONE)}</td><td>${esc(r.MODE_NAME)}</td><td>${esc(r.LEGACY_MS??'-')}</td><td>${esc(r.NEXTGEN_MS??'-')}</td><td>${r.PARITY_MATCH==='Y'?'✅ 일치':r.PARITY_MATCH==='P'?'⏸ 비교불가':'⚠ 불일치'}</td><td>${esc(r.DIFF_DETAIL)}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'audit') {
     const rows = await (await api('/api/crm/audit-logs')).json();
     el.innerHTML = `<table><thead><tr><th>ID</th><th>수행자</th><th>행위</th><th>대상</th><th>상세</th><th>시각</th></tr></thead><tbody>` +
-      rows.map(r => `<tr><td>${r.ID}</td><td>${r.ACTOR}</td><td><b>${r.ACTION}</b></td><td class="mono">${r.TARGET_ID}</td><td>${r.DETAIL}</td><td class="mono">${r.CREATED_AT}</td></tr>`).join('') +
+      rows.map(r => `<tr><td>${esc(r.ID)}</td><td>${esc(r.ACTOR)}</td><td><b>${esc(r.ACTION)}</b></td><td class="mono">${esc(r.TARGET_ID)}</td><td>${esc(r.DETAIL)}</td><td class="mono">${esc(r.CREATED_AT)}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'plan') {
     const res = await (await api('/api/ops/explain-plan')).json();
-    const box = (k, title) => `<div style="flex:1;min-width:0"><b>${title}</b> — 평균 <b>${res[k].avgMs}ms</b> (${res[k].rows} rows)
-      <pre class="mono" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;overflow:auto;">${res[k].plan.join('\n')}</pre></div>`;
-    el.innerHTML = `<div style="margin-bottom:6px">TB_CALL_HISTORY ${Number(res.totalRows).toLocaleString()}건, CALLER=${res.caller} 최근순 조회 (각 20회 평균)</div>
+    const box = (k, title) => `<div style="flex:1;min-width:0"><b>${title}</b> — 평균 <b>${esc(res[k].avgMs)}ms</b> (${esc(res[k].rows)} rows)
+      <pre class="mono" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;overflow:auto;">${esc(res[k].plan.join('\n'))}</pre></div>`;
+    el.innerHTML = `<div style="margin-bottom:6px">TB_CALL_HISTORY ${Number(res.totalRows).toLocaleString()}건, CALLER=${esc(res.caller)} 최근순 조회 (각 20회 평균)</div>
       <div style="display:flex;gap:10px">${box('index','① 옵티마이저 기본 (IDX_CALL_CALLER_DT)')}${box('full','② FULL 힌트 강제')}</div>`;
   }
 }

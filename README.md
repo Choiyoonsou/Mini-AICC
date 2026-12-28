@@ -94,6 +94,7 @@ docker exec ollama ollama pull exaone3.5:2.4b    # AI 상담원 (최초 1회)
 ```bash
 docker build -t aicc-e2e - <<< $'FROM mcr.microsoft.com/playwright/python:v1.49.0-jammy\nRUN pip install -q playwright==1.49.0'   # 최초 1회
 docker run --rm --network host -v $PWD/scripts:/s aicc-e2e python /s/bot_e2e.py A   # AI 상담 E2E (A~G, 실제 수신 음성까지 검사)
+docker run --rm --network none -v $PWD:/w:ro aicc-e2e python /w/scripts/crm_xss_e2e.py   # CRM 화면 XSS 회귀 테스트 (DB 사용 안 함)
 docker exec voicebot python -m voicebot.route_eval   # 오케스트레이터 분기 평가
 ./scripts/linphone.sh up|info|down     # 휴대폰으로 걸기
 

@@ -225,7 +225,8 @@ def crm_path(root):
 def crm_xss(root):
     s = Source(root, CRM_PAGE)
     s.need(r"const esc\s*=", "esc()")
-    hits = [w for _, w in s.find(r"\$\{[cr]\.(?:CALL_ID|CALLER|PBX_NODE|PHONE|ACTOR|TARGET_ID|DETAIL)\b(?:\s*\|\|[^}]*)?\}")]
+    # DB 컬럼 값(대문자 이름)을 esc() 없이 출력. Number(...) 변환과 삼항식은 값이 그대로 나가지 않아 제외
+    hits = [w for _, w in s.find(r"\$\{[a-z]+\.[A-Z][A-Z_]+(?:\s*(?:\|\||\?\?)[^}]*)?\}(?=[^`\n]*<)")]
     # onclick="f('${...}')" 는 esc() 를 씌워도 뚫린다: 속성 값은 HTML 디코딩된 뒤 JS 로 실행된다
     hits += [w for _, w in s.find(r'\bon[a-z]+="[^"\n]*\$\{(?:esc\()?[cr]\.')]
     return bool(hits), f"안전하지 않은 출력 {len(hits)}곳" if hits else "외부 입력 값 모두 이스케이프", hits
