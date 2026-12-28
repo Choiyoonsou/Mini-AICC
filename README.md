@@ -97,6 +97,7 @@ docker exec voicebot python -m voicebot.route_eval   # 오케스트레이터 분
 ./scripts/call.sh                      # 1콜 (상담 대화 76초)
 CPS=4 ./scripts/call.sh 4 4            # 동시 4콜
 python3 scripts/aicc_check.py          # 일일 점검 (종료코드 0/1/2 = OK/WARN/CRIT)
+python3 -m secaudit --live --html secaudit-report.html   # 보안 취약점 점검: 구간별 위험 점수 + 위치·조치 (종료코드 0/1/2)
 python3 scripts/loadtest.py 1,2,3,4,6  # 용량 측정 -> docs/capacity_raw.md
 python3 scripts/drill.py pbx|stt|loss|crm|legacy  # 장애 훈련 + 타임라인
 python3 scripts/crm_replay.py [YYYYMMDD]   # CRM 장애 중 누락된 상담이력 재적재 + 평문 녹취 암호화 (멱등)
