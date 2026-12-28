@@ -230,7 +230,7 @@ row("보안 취약점 (secaudit)", y)
 y += 1
 SEV = [("치명", "critical", CRIT), ("높음", "high", S2), ("중간", "medium", WARN), ("낮음", "low", S1)]
 for i, (ko, sev, color) in enumerate(SEV):
-    stat(f"취약 · {ko}", f'max(aicc_secaudit_findings{{severity="{sev}"}})', i * 2, y, w=2,
+    stat(ko, f'max(aicc_secaudit_findings{{severity="{sev}"}})', i * 2, y, w=2,
          thresholds=[{"color": GOOD, "value": None}, {"color": color, "value": 1}],
          desc="코드·설정 점검에서 취약으로 판정된 항목 수")
 stat("마지막 점검 후 경과", "time() - max(aicc_secaudit_last_run_seconds)", 0, y + 4, w=8, h=3, unit="s", decimals=0,

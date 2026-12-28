@@ -2214,7 +2214,7 @@
   {
    "id": 30,
    "type": "stat",
-   "title": "취약 · 치명",
+   "title": "치명",
    "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
    "datasource": {
     "type": "prometheus",
@@ -2270,7 +2270,7 @@
   {
    "id": 31,
    "type": "stat",
-   "title": "취약 · 높음",
+   "title": "높음",
    "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
    "datasource": {
     "type": "prometheus",
@@ -2326,7 +2326,7 @@
   {
    "id": 32,
    "type": "stat",
-   "title": "취약 · 중간",
+   "title": "중간",
    "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
    "datasource": {
     "type": "prometheus",
@@ -2382,7 +2382,7 @@
   {
    "id": 33,
    "type": "stat",
-   "title": "취약 · 낮음",
+   "title": "낮음",
    "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
    "datasource": {
     "type": "prometheus",

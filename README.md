@@ -55,6 +55,22 @@ PBX 2대의 착신 분배, STT 지연·대기열, CPU, RTP 손실률을 한 화�
 
 ![상담원 CRM](docs/images/crm_bot_handoff.png)
 
+## 보안 점검
+
+통화 경로를 8개 구간으로 나눠 취약점을 점검하는 도구 `secaudit` 을 만들고, 가장 취약하게 나온 CRM 부터 고쳤다. 결과는 Grafana 에서 본다.
+
+| | 처음 | 수정 후 |
+|---|---|---|
+| CRM 구간 위험 점수 | 36 | **0** |
+| 치명 취약점 | 3건 | **0건** |
+| CRM 화면에서 실행된 공격 코드(XSS) | 38개 | **0개** |
+
+- CRM 에 로그인과 역할별 권한을 넣고, 녹취 청취 권한과 감사로그를 실제 로그인한 사용자 기준으로 바꿨다
+- 높음 등급 3건(데모 콘솔·STT 화면의 외부 사이트 요청 차단, Docker 소켓)은 아직 남아 있다
+- 점수 기준, 수정 과정, 도구가 놓쳤던 것: [docs/day8.md](docs/day8.md)
+
+![보안 취약점 대시보드](docs/images/grafana_security.png)
+
 ## 구성
 | 서비스 | 역할 | 기술 |
 |---|---|---|
@@ -146,3 +162,4 @@ source .env && docker exec -it oracle sqlplus AICC/$AICC_DB_PASSWORD@FREEPDB1
 - [x] Day 5 — C 레거시 전문 데몬, Strangler Fig 전환(SHADOW·게이트·대사·롤백), 레거시 장애 훈련(서킷브레이커), CPU LLM 요약(모델 평가·환각 검증·STT 부하 연동) → [docs/day5.md](docs/day5.md)
 - [x] Day 6 — kind K8s 배포(crm-api), 무중단 롤링(preStop·graceful 유무 2.5%→0%), 장애 릴리스 자동 롤백, startupProbe 로 설정오류 차단(34%→0%), CI(GitHub Actions + 로컬 러너) → [docs/day6.md](docs/day6.md)
 - [x] Day 7 — AI 보이스봇(WebRTC·오프라인 TTS·의도 분류·DTMF 본인확인), 부서별 상담원 연결, 실시간 호 흐름도 → [docs/day7.md](docs/day7.md)
+- [x] Day 8 — 보안 점검 도구(정적 31종 + 실측 6종), CRM 인증·권한·파일 경로·XSS 수정(위험 점수 36→0) → [docs/day8.md](docs/day8.md)
