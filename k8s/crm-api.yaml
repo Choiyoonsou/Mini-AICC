@@ -34,6 +34,7 @@ spec:
             - { name: http, containerPort: 8090 }
           envFrom:
             - configMapRef: { name: crm-config }
+            - secretRef: { name: crm-auth }      # CRM_PW_* / CRM_TOKEN_* (로그인 비밀번호, 서비스 토큰)
           env:
             - name: APP_VERSION
               valueFrom: { fieldRef: { fieldPath: "metadata.labels['version']" } }
@@ -75,6 +76,7 @@ metadata:
   namespace: aicc
 spec:
   type: NodePort
+  sessionAffinity: ClientIP               # 로그인 세션이 Pod 메모리에 있음 -> 같은 사용자는 같은 Pod 로
   selector: { app: crm-api }
   ports:
     - { name: http, port: 8090, targetPort: http, nodePort: 30090 }

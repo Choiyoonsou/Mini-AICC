@@ -55,8 +55,20 @@
       <option value="NEXTGEN">③ NEXTGEN (원장=Oracle)</option>
     </select>
     <button onclick="refreshAll()">새로고침</button>
+    <span id="who" style="margin-left:10px;font-weight:700;"></span>
+    <button onclick="logout()">로그아웃</button>
   </div>
 </header>
+
+<div id="login" style="display:none;position:fixed;inset:0;z-index:10;background:var(--bg);align-items:center;justify-content:center;">
+  <form class="card" onsubmit="login(event)" style="width:280px;display:grid;gap:10px;">
+    <h3>상담원 콘솔 로그인</h3>
+    <select name="username" aria-label="계정"><option>agent1</option><option>qa_supervisor</option><option>ops_admin</option></select>
+    <input name="password" type="password" placeholder="비밀번호" autocomplete="current-password" required />
+    <button class="primary">로그인</button>
+    <div id="loginMsg" role="alert" style="color:#b91c1c;font-size:12px;"></div>
+  </form>
+</div>
 
 <div class="grid">
   <!-- Left: Screen Pop & Strangler Fig Billing -->
@@ -97,7 +109,7 @@
     </div>
     <div style="margin-top:8px; display:flex; align-items:center; gap:10px;">
       <audio id="audioPlayer" controls preload="none" style="height:30px; flex:1;"></audio>
-      <button onclick="tryDenied()" title="허용 목록에 없는 사용자로 청취 시도">🚫 권한없는 청취 시도</button>
+      <button onclick="tryDenied()" title="로그인 없이 다른 사람 이름으로 청취 시도">🚫 권한없는 청취 시도</button>
     </div>
     <div id="playMsg" style="font-size:11px;color:#64748b;margin-top:4px;">🔒 AES-256-GCM(call_id AAD) 복호화 청취 시 Oracle 감사로그 자동 기록
     </div>
@@ -133,26 +145,56 @@ let currentTab = 'calls';
 let selectedCallId = null;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 
+// ---- 로그인 / API 호출 ----
+const cookie = n => (document.cookie.split('; ').find(c => c.startsWith(n + '=')) || '').slice(n.length + 1);
+const csrf = () => ({'X-XSRF-TOKEN': decodeURIComponent(cookie('XSRF-TOKEN'))});
+let user = null;
+
+function showLogin(on) {
+  document.getElementById('login').style.display = on ? 'flex' : 'none';
+  if (on) user = null;
+}
+
+// 모든 API 는 이 함수로 호출: 세션이 끝났으면 로그인 창, 권한이 없으면 안내
+async function api(url, opt = {}) {
+  if (opt.method && opt.method !== 'GET') opt.headers = {...opt.headers, ...csrf()};
+  const r = await fetch(url, opt);
+  if (r.status === 401) { showLogin(true); throw new Error('로그인 필요'); }
+  if (r.status === 403) { alert(`권한이 없습니다 (현재 ${user}). 전환 모드·대사는 ops_admin, 카드 변경은 agent1 만 가능합니다.`); throw new Error('권한 없음'); }
+  return r;
+}
+
+async function login(ev) {
+  ev.preventDefault();
+  const r = await fetch('/login', {method: 'POST', headers: csrf(), body: new URLSearchParams(new FormData(ev.target))});
+  document.getElementById('loginMsg').textContent = r.ok ? '' : '아이디 또는 비밀번호가 맞지 않습니다';
+  if (r.ok) { ev.target.reset(); await start(); }
+}
+
+async function logout() {
+  await fetch('/logout', {method: 'POST', headers: csrf()});
+  location.reload();
+}
+
 async function tryDenied() {
   if (!selectedCallId) { alert('먼저 하단 이력에서 통화를 선택하세요'); return; }
-  const r = await fetch('/api/recordings/' + encodeURIComponent(selectedCallId) + '/play?actor=intern99');
-  document.getElementById('playMsg').innerHTML = `actor=intern99 → <b style="color:#dc2626">HTTP ${r.status}</b> (감사로그 PLAY_DENIED 기록됨 — 🔐 탭 확인)`;
-  if (currentTab === 'audit') renderTab();
+  const r = await fetch('/api/recordings/' + encodeURIComponent(selectedCallId) + '/play?actor=qa_supervisor', {credentials: 'omit'});
+  document.getElementById('playMsg').innerHTML = `로그인 없이 actor=qa_supervisor 로 요청 → <b style="color:#dc2626">HTTP ${r.status}</b> (요청에 적은 이름은 무시됨)`;
 }
 let cachedCalls = [];
 
 async function refreshAll() {
-  const m = await (await fetch('/api/crm/mode')).json();
+  const m = await (await api('/api/crm/mode')).json();
   document.getElementById('modeSel').value = m.mode;
   renderMigration(m);
 
-  const agents = await (await fetch('/api/cti/agents')).json();
+  const agents = await (await api('/api/cti/agents')).json();
   const a1 = agents.find(a => a.AGENT_ID === 'agent1');
   ['READY','BUSY','ACW'].forEach(s => {
     document.getElementById('st-' + s).className = (a1 && a1.CTI_STATE === s) ? 'active' : '';
   });
 
-  cachedCalls = await (await fetch('/api/crm/calls')).json();
+  cachedCalls = await (await api('/api/crm/calls')).json();
   renderTab();
   await screenPop();
 }
@@ -173,7 +215,7 @@ async function screenPop() {
 }
 
 async function renderUtterances(callId) {
-  const utts = await (await fetch('/api/crm/calls/' + encodeURIComponent(callId) + '/utterances')).json();
+  const utts = await (await api('/api/crm/calls/' + encodeURIComponent(callId) + '/utterances')).json();
   if (callId !== selectedCallId) return;
   const box = document.getElementById('uttBox');
   box.innerHTML = utts.length
@@ -183,7 +225,7 @@ async function renderUtterances(callId) {
 }
 
 async function setAgentState(state) {
-  await fetch('/api/cti/agents/agent1/state', {
+  await api('/api/cti/agents/agent1/state', {
     method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({state})
   });
   refreshAll();
@@ -205,8 +247,8 @@ function renderMigration(m) {
 
 async function changeMode() {
   const mode = document.getElementById('modeSel').value;
-  const r = await fetch('/api/crm/mode', {
-    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode, actor: 'ops_admin'})
+  const r = await api('/api/crm/mode', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({mode})
   });
   const res = await r.json();
   if (r.status === 409) {
@@ -221,7 +263,7 @@ async function shadowTraffic() {
   const box = document.getElementById('reconBox');
   let mis = 0;
   for (let i = 0; i < 40; i++) {
-    const r = await (await fetch(`/api/crm/customer/${phones[i % 4]}?mode=SHADOW&callId=SHADOW-${i}`)).json();
+    const r = await (await api(`/api/crm/customer/${phones[i % 4]}?mode=SHADOW&callId=SHADOW-${i}`)).json();
     if (!r.parityMatch) mis++;
     box.textContent = `SHADOW 비교 ${i + 1}/40 진행 중... 불일치 ${mis}건`;
   }
@@ -230,7 +272,7 @@ async function shadowTraffic() {
 }
 
 async function reconcile(fix) {
-  const r = await (await fetch(`/api/crm/reconcile?fix=${fix}&actor=ops_admin`, {method: 'POST'})).json();
+  const r = await (await api(`/api/crm/reconcile?fix=${fix}`, {method: 'POST'})).json();
   document.getElementById('reconBox').innerHTML =
     `<b>대사 ${fix ? '보정' : '점검'}:</b> 고객 ${r.checked}명 비교, 차이 ${r.diffCount}건, 보정 ${r.fixed}건` +
     (r.diffs.length ? '<br>' + r.diffs.map(d => `· ${esc(d.phone)}: ${esc(d.diff)} ${d.fixed ? '→ <b>' + esc(d.fixed) + '</b>' : ''}`).join('<br>') : ' — 차이 없음 ✅');
@@ -239,7 +281,7 @@ async function reconcile(fix) {
 
 async function lookupCustomer() {
   const phone = document.getElementById('phoneInput').value.trim();
-  const res = await (await fetch('/api/crm/customer/' + encodeURIComponent(phone))).json();
+  const res = await (await api('/api/crm/customer/' + encodeURIComponent(phone))).json();
   const c = res.customer || {};
   const lms = res.legacy ? res.legacy.latencyMs + 'ms' : '-';
   const nms = res.nextgen ? res.nextgen.latencyMs + 'ms' : '-';
@@ -273,9 +315,9 @@ async function lookupCustomer() {
 async function updateCard() {
   const phone = document.getElementById('phoneInput').value.trim();
   const cardNumber = document.getElementById('cardInput').value.trim();
-  const res = await (await fetch('/api/crm/customer/' + encodeURIComponent(phone) + '/card', {
+  const res = await (await api('/api/crm/customer/' + encodeURIComponent(phone) + '/card', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({cardNumber, actor: 'agent1'})
+    body: JSON.stringify({cardNumber})
   })).json();
   const msg = document.getElementById('cardMsg');
   msg.style.color = res.ok ? (res.parityMatch ? '#047857' : '#b45309') : '#b91c1c';
@@ -288,7 +330,7 @@ async function updateCard() {
 async function selectCall(callId) {
   let call = cachedCalls.find(c => c.CALL_ID === callId);
   if (!call) {   // 최근 30건 밖의 통화 (딥링크/과거 이력)
-    const r = await fetch('/api/crm/calls/' + encodeURIComponent(callId));
+    const r = await api('/api/crm/calls/' + encodeURIComponent(callId));
     if (!r.ok) return;
     call = await r.json();
   }
@@ -310,7 +352,7 @@ async function selectCall(callId) {
   await renderUtterances(callId);
 
   if (call.RECORDING_PATH) {
-    document.getElementById('audioPlayer').src = '/api/recordings/' + encodeURIComponent(callId) + '/play?actor=agent1';
+    document.getElementById('audioPlayer').src = '/api/recordings/' + encodeURIComponent(callId) + '/play';
   }
 }
 
@@ -335,17 +377,17 @@ async function renderTab() {
       cachedCalls.map(c => `<tr onclick="selectCall('${c.CALL_ID}')"><td class="mono">${c.CALL_ID}</td><td>${c.PBX_NODE}</td><td>${c.CALLER}</td><td>${botBadge(c)}</td><td>${c.STATUS}</td><td>${c.DURATION_SEC ?? 0}</td><td>${c.INTENT || '-'}</td><td>${c.PII_MASKED_CNT}</td><td>${c.ENCRYPTED_YN === 'Y' ? '🔒 AES256' : 'N'}</td><td class="mono">${esc(c.SUMMARY_ENGINE || '-')}</td><td>${esc(c.AI_SUMMARY || '-')}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'mig') {
-    const rows = await (await fetch('/api/crm/migration-logs')).json();
+    const rows = await (await api('/api/crm/migration-logs')).json();
     el.innerHTML = `<table><thead><tr><th>ID</th><th>CALL_ID</th><th>TR_CODE</th><th>PHONE</th><th>MODE</th><th>C 레거시(ms)</th><th>Oracle(ms)</th><th>정합성</th><th>상세</th></tr></thead><tbody>` +
       rows.map(r => `<tr><td>${r.ID}</td><td class="mono">${r.CALL_ID||'-'}</td><td>${r.TR_CODE}</td><td>${r.PHONE}</td><td>${r.MODE_NAME}</td><td>${r.LEGACY_MS??'-'}</td><td>${r.NEXTGEN_MS??'-'}</td><td>${r.PARITY_MATCH==='Y'?'✅ 일치':r.PARITY_MATCH==='P'?'⏸ 비교불가':'⚠ 불일치'}</td><td>${esc(r.DIFF_DETAIL)}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'audit') {
-    const rows = await (await fetch('/api/crm/audit-logs')).json();
+    const rows = await (await api('/api/crm/audit-logs')).json();
     el.innerHTML = `<table><thead><tr><th>ID</th><th>수행자</th><th>행위</th><th>대상</th><th>상세</th><th>시각</th></tr></thead><tbody>` +
       rows.map(r => `<tr><td>${r.ID}</td><td>${r.ACTOR}</td><td><b>${r.ACTION}</b></td><td class="mono">${r.TARGET_ID}</td><td>${r.DETAIL}</td><td class="mono">${r.CREATED_AT}</td></tr>`).join('') +
       `</tbody></table>`;
   } else if (currentTab === 'plan') {
-    const res = await (await fetch('/api/ops/explain-plan')).json();
+    const res = await (await api('/api/ops/explain-plan')).json();
     const box = (k, title) => `<div style="flex:1;min-width:0"><b>${title}</b> — 평균 <b>${res[k].avgMs}ms</b> (${res[k].rows} rows)
       <pre class="mono" style="background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px;overflow:auto;">${res[k].plan.join('\n')}</pre></div>`;
     el.innerHTML = `<div style="margin-bottom:6px">TB_CALL_HISTORY ${Number(res.totalRows).toLocaleString()}건, CALLER=${res.caller} 최근순 조회 (각 20회 평균)</div>
@@ -357,8 +399,17 @@ async function renderTab() {
 const qs = new URLSearchParams(location.search);
 if (qs.get('tab')) showTab(qs.get('tab'));
 if (qs.get('phone')) document.getElementById('phoneInput').value = qs.get('phone');
-refreshAll().then(() => { if (qs.get('call')) selectCall(qs.get('call')); else if (!poppedCallId) lookupCustomer(); });
-setInterval(refreshAll, 3000);
+async function start() {
+  const me = await fetch('/api/me');
+  if (!me.ok) { showLogin(true); return; }
+  user = (await me.json()).name;
+  document.getElementById('who').textContent = user;
+  showLogin(false);
+  await refreshAll();
+  if (qs.get('call')) selectCall(qs.get('call')); else if (!poppedCallId) lookupCustomer();
+}
+start();
+setInterval(() => { if (user) refreshAll(); }, 3000);
 </script>
 </body>
 </html>

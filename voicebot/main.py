@@ -55,6 +55,8 @@ RTP_PORT = env("BOT_RTP_PORT", 4100, int)
 EXTERNAL_HOST = env("EXTERNAL_HOST", "10.10.2.45:4100")
 HTTP_PORT = env("HTTP_PORT", 8110, int)
 CRM_URL = env("CRM_URL", "http://10.10.2.72:8090").rstrip("/")
+CRM_TOKEN = env("CRM_TOKEN", "")
+CRM_AUTH = {"Authorization": f"Bearer {CRM_TOKEN}"}
 ASR_URL = env("ASR_URL", "http://10.10.2.40:8080/api/asr")
 TTS_URL = env("TTS_URL", "http://10.10.2.46:8100").rstrip("/")
 LLM_URL = env("LLM_URL", "http://10.10.2.73:11434")
@@ -617,7 +619,7 @@ class BotApp(asyncio.DatagramProtocol):
         self.history = []                # 최근 이벤트 (새로 연 화면용)
         self.nlu = Nlu(LLM_URL, LLM_MODEL)
         self.orch = Orchestrator(self.nlu)
-        self.crm = CrmSink(CRM_URL)
+        self.crm = CrmSink(CRM_URL, CRM_TOKEN)
         self.http = None
         self.tts_cache = {}
 
@@ -662,7 +664,7 @@ class BotApp(asyncio.DatagramProtocol):
     async def _tool(self, s: Session, name, method, url, **kw):
         t0 = time.time()
         try:
-            async with self.http.request(method, url, timeout=aiohttp.ClientTimeout(total=5), **kw) as r:
+            async with self.http.request(method, url, timeout=aiohttp.ClientTimeout(total=5), headers=CRM_AUTH, **kw) as r:
                 body = await r.json(content_type=None)
                 ok = r.status < 300
         except Exception as e:
@@ -677,7 +679,7 @@ class BotApp(asyncio.DatagramProtocol):
 
     async def tool_verify(self, s, birth):
         ok, body = await self._tool(s, "verify", "POST", f"{CRM_URL}/api/crm/customer/{s.caller}/verify",
-                                    json={"birth": birth, "callId": s.call_id, "actor": "voicebot"})
+                                    json={"birth": birth, "callId": s.call_id})
         return body if ok else {"ok": False}
 
     async def tool_inquire(self, s):
@@ -694,7 +696,7 @@ class BotApp(asyncio.DatagramProtocol):
     async def lookup(self, s):
         """통화 시작 시 고객 등급 조회 (말하지 않음, 라우팅용 - VIP 전담 연결 판단)"""
         try:
-            async with self.http.get(f"{CRM_URL}/api/crm/customer/{s.caller}", params={"callId": s.call_id},
+            async with self.http.get(f"{CRM_URL}/api/crm/customer/{s.caller}", params={"callId": s.call_id}, headers=CRM_AUTH,
                                      timeout=aiohttp.ClientTimeout(total=3)) as r:
                 s.grade = ((await r.json()).get("customer") or {}).get("GRADE", "")
             self.event(s, "lookup", grade=s.grade)
@@ -710,7 +712,7 @@ class BotApp(asyncio.DatagramProtocol):
 
     async def tool_card(self, s, card):
         ok, body = await self._tool(s, "card_update", "POST", f"{CRM_URL}/api/crm/customer/{s.caller}/card",
-                                    json={"cardNumber": card, "callId": s.call_id, "actor": "voicebot"})
+                                    json={"cardNumber": card, "callId": s.call_id})
         return ok and bool((body or {}).get("ok"))
 
     # ---- ARI ----

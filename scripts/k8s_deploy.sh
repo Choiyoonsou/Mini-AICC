@@ -39,6 +39,8 @@ $K -n $NS create secret generic crm-secret \
   --from-literal=ORACLE_PASS="$AICC_DB_PASSWORD" \
   --from-literal=RECORDING_AES_KEY="$RECORDING_AES_KEY" \
   --dry-run=client -o yaml | $K apply -f - >/dev/null
+grep -E '^CRM_(PW|TOKEN)_[A-Z]+=' .env | $K -n $NS create secret generic crm-auth --from-env-file=/dev/stdin \
+  --dry-run=client -o yaml | $K apply -f - >/dev/null
 
 # ---- 3. 매니페스트 렌더링 (이미지 태그 / 버전 라벨 / 장애 주입) ----
 RENDERED=$(sed -e "s#image: mini-aicc-crm:dev#image: ${IMAGE}#" \
@@ -75,12 +77,13 @@ if ! $K -n $NS rollout status deploy/crm-api --timeout="${ROLLOUT_TIMEOUT:-90s}"
 fi
 
 # ---- 5. 게이트 2: 스모크 테스트 (실제 기능) ----
+auth() { printf 'Authorization: Bearer %s' "$CRM_TOKEN_OPS"; }     # 파일 디스크립터로 전달 (ps 에 토큰이 보이지 않게)
 smoke() {
   local v
   v=$(curl -fsS -m 5 "$URL/actuator/info" | python3 -c 'import sys,json;print(json.load(sys.stdin)["app"]["version"])') || return 1
   [[ "$v" == "$VERSION" ]] || { log "smoke: 응답 버전 $v != $VERSION"; return 1; }
-  curl -fsS -m 8 "$URL/api/crm/calls" >/dev/null || { log "smoke: /api/crm/calls 실패 (DB 경로)"; return 1; }
-  curl -fsS -m 8 "$URL/api/crm/mode"  >/dev/null || { log "smoke: /api/crm/mode 실패"; return 1; }
+  curl -fsS -m 8 -H @<(auth) "$URL/api/crm/calls" >/dev/null || { log "smoke: /api/crm/calls 실패 (DB 경로)"; return 1; }
+  curl -fsS -m 8 -H @<(auth) "$URL/api/crm/mode"  >/dev/null || { log "smoke: /api/crm/mode 실패"; return 1; }
 }
 ok=0
 for i in 1 2 3 4 5; do smoke && { ok=1; break; }; sleep 3; done

@@ -2201,7 +2201,7 @@
   {
    "id": 29,
    "type": "row",
-   "title": "알람 · 로그",
+   "title": "보안 취약점 (secaudit)",
    "collapsed": false,
    "gridPos": {
     "x": 0,
@@ -2213,6 +2213,500 @@
   },
   {
    "id": 30,
+   "type": "stat",
+   "title": "취약 · 치명",
+   "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 50,
+    "w": 2,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(aicc_secaudit_findings{severity=\"critical\"})",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 31,
+   "type": "stat",
+   "title": "취약 · 높음",
+   "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 2,
+    "y": 50,
+    "w": 2,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(aicc_secaudit_findings{severity=\"high\"})",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#e76624",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 32,
+   "type": "stat",
+   "title": "취약 · 중간",
+   "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 4,
+    "y": 50,
+    "w": 2,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(aicc_secaudit_findings{severity=\"medium\"})",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#fbb315",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 33,
+   "type": "stat",
+   "title": "취약 · 낮음",
+   "description": "코드·설정 점검에서 취약으로 판정된 항목 수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 50,
+    "w": 2,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(aicc_secaudit_findings{severity=\"low\"})",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#338ced",
+        "value": 1
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 34,
+   "type": "stat",
+   "title": "마지막 점검 후 경과",
+   "description": "점검은 자동 실행되지 않음. 갱신: python3 -m secaudit --live --publish",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 54,
+    "w": 8,
+    "h": 3
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "time() - max(aicc_secaudit_last_run_seconds)",
+     "instant": true
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#fbb315",
+        "value": 86400
+       }
+      ]
+     },
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 35,
+   "type": "bargauge",
+   "title": "구간별 위험 점수",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "description": "취약 항목 가중치 합 (치명 10, 높음 6, 중간 3, 낮음 1)",
+   "gridPos": {
+    "x": 0,
+    "y": 57,
+    "w": 8,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sort_desc(max by (zone) (aicc_secaudit_zone_score))",
+     "instant": true,
+     "legendFormat": "{{zone}}"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "min": 0,
+     "color": {
+      "mode": "thresholds"
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "#0aac23",
+        "value": null
+       },
+       {
+        "color": "#fbb315",
+        "value": 1
+       },
+       {
+        "color": "#e76624",
+        "value": 10
+       },
+       {
+        "color": "#dc3c3d",
+        "value": 20
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "orientation": "horizontal",
+    "displayMode": "basic",
+    "showUnfilled": true,
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   }
+  },
+  {
+   "id": 36,
+   "type": "table",
+   "title": "취약 항목 (LIVE = 실행 중인 서비스에서 확인)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 50,
+    "w": 16,
+    "h": 16
+   },
+   "links": [
+    {
+     "title": "상세 보고서",
+     "url": "http://localhost:8120",
+     "targetBlank": true
+    }
+   ],
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sort_desc(aicc_secaudit_finding)",
+     "instant": true,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "Value": true,
+       "__name__": true,
+       "instance": true,
+       "job": true
+      },
+      "indexByName": {
+       "severity": 0,
+       "zone": 1,
+       "id": 2,
+       "title": 3,
+       "where": 4,
+       "fix": 5
+      },
+      "renameByName": {
+       "severity": "등급",
+       "zone": "구간",
+       "id": "번호",
+       "title": "취약점",
+       "where": "위치",
+       "fix": "조치"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "등급"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 70
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       },
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "critical": {
+            "text": "치명",
+            "color": "#dc3c3d"
+           },
+           "high": {
+            "text": "높음",
+            "color": "#e76624"
+           },
+           "medium": {
+            "text": "중간",
+            "color": "#fbb315"
+           },
+           "low": {
+            "text": "낮음",
+            "color": "#338ced"
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "번호"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 80
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "구간"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 170
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "showHeader": true
+   }
+  },
+  {
+   "id": 37,
+   "type": "row",
+   "title": "알람 · 로그",
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 66,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "id": 38,
    "type": "table",
    "title": "발생 중 알람 (Prometheus)",
    "datasource": {
@@ -2221,7 +2715,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 50,
+    "y": 67,
     "w": 9,
     "h": 9
    },
@@ -2301,7 +2795,7 @@
    }
   },
   {
-   "id": 31,
+   "id": 39,
    "type": "logs",
    "title": "장애 관련 로그 (Loki)",
    "datasource": {
@@ -2310,7 +2804,7 @@
    },
    "gridPos": {
     "x": 9,
-    "y": 50,
+    "y": 67,
     "w": 15,
     "h": 9
    },

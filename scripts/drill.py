@@ -17,6 +17,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import crm_auth
+
 CONSOLE = "http://localhost:8000"
 PROM = "http://localhost:9091"
 T0 = time.time()
@@ -137,7 +139,7 @@ def drill_loss():
 
 def crm_call(cid):
     try:
-        return json.load(urllib.request.urlopen(f"http://localhost:8090/api/crm/calls/{cid}", timeout=5))
+        return json.load(urllib.request.urlopen(urllib.request.Request(f"http://localhost:8090/api/crm/calls/{cid}", headers=crm_auth.headers()), timeout=5))
     except Exception:
         return None
 
@@ -178,8 +180,7 @@ def drill_crm():
 def screen_pop(i):
     """Screen Pop 1회: (응답 ms, 원장, 대체여부, 레거시 응답코드)"""
     t = time.time()
-    r = json.load(urllib.request.urlopen(
-        f"http://localhost:8090/api/crm/customer/01012340001?callId=DRILL-{i}", timeout=10))
+    r = json.load(urllib.request.urlopen(urllib.request.Request(f"http://localhost:8090/api/crm/customer/01012340001?callId=DRILL-{i}", headers=crm_auth.headers()), timeout=10))
     return (int((time.time() - t) * 1000), r.get("source"), r.get("fallback"),
             (r.get("legacy") or {}).get("resCode", "-"))
 
@@ -200,7 +201,7 @@ def pops(tag, n, gap=0.5):
 
 
 def drill_legacy():
-    mode = json.load(urllib.request.urlopen("http://localhost:8090/api/crm/mode"))["mode"]
+    mode = json.load(urllib.request.urlopen(urllib.request.Request("http://localhost:8090/api/crm/mode", headers=crm_auth.headers())))["mode"]
     say(f"현재 전환 모드: {mode} (원장={'Oracle' if mode == 'NEXTGEN' else 'C 레거시'}), 레거시 서킷={circuit()}")
     pops("base", 3)
     say("장애 주입 A: C 레거시 응답 지연 +1.5s (netem)")

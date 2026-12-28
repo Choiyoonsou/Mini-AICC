@@ -33,7 +33,7 @@ flowchart LR
 | **Agentic AICC (메인)** | http://localhost:8110 | 브라우저 전화(마이크 / 녹음 시나리오 A~G), 실시간 호 흐름도, 턴별 응답 지연 + 아래 화면을 탭으로 통합 |
 | 데모 콘솔 | http://localhost:8000 | 실시간 구성도, 시나리오 버튼(통화 발신·장애 주입·복구), 알람, 이벤트 로그 + 아래 두 화면을 탭으로 통합 |
 | 상담원 화면 | http://localhost:8080 | 고객/상담원 실시간 전사, 개인정보 마스킹 표시 |
-| 통합 상담 CRM | http://localhost:8090 | Java/Oracle: Screen Pop 고객원장, CTI 상태, 상담이력·LLM 요약, 암호화 녹취 청취, 감사로그, 실행계획 비교, **차세대 전환 관리**(LEGACY→SHADOW→NEXTGEN, 게이트, 대사, 전문 원문) |
+| 통합 상담 CRM | http://localhost:8090 | 로그인 필요: `agent1` / `qa_supervisor` / `ops_admin`, 비밀번호는 `.env` 의 `CRM_PW_*`. Java/Oracle: Screen Pop 고객원장, CTI 상태, 상담이력·LLM 요약, 암호화 녹취 청취, 감사로그, 실행계획 비교, **차세대 전환 관리**(LEGACY→SHADOW→NEXTGEN, 게이트, 대사, 전문 원문) |
 | 운영 대시보드 | http://localhost:3000 | Grafana: PBX 상태, 착신 분배, STT 지연/대기열, CPU, 알람, 로그 |
 | 알람 규칙 | http://localhost:9091/alerts | Prometheus 알람 22종 |
 
@@ -76,10 +76,13 @@ PBX 2대의 착신 분배, STT 지연·대기열, CPU, RTP 손실률을 한 화�
 | console | 데모 콘솔 (Docker API 로 시나리오 실행) | Python aiohttp |
 
 ## 실행
+필요한 것: Linux, Docker + Docker Compose, 메모리 16GB (전체 기동 시 약 11GB 사용), Python 3.8 이상. 보안 점검은 PyYAML 도 필요 (`pip install pyyaml`).
+비밀번호와 토큰은 저장소에 없다. `init_env.sh` 가 받은 사람의 PC 에서 새로 만들고, CRM 로그인 비밀번호는 `grep CRM_PW .env` 로 확인한다.
+
 ```bash
+git clone https://github.com/Choiyoonsou/Mini-AICC.git && cd Mini-AICC
 # 최초 1회: 비밀값 생성 (.env 는 공유 금지. 운영은 Vault/KMS 주입)
-printf 'ORACLE_PASSWORD=%s\nAICC_DB_PASSWORD=%s\nRECORDING_AES_KEY=%s\n' \
-  "Sys$(openssl rand -hex 8)" "Aicc$(openssl rand -hex 8)" "$(openssl rand -base64 32)" > .env && chmod 600 .env
+./scripts/init_env.sh                  # CRM 로그인 비밀번호(CRM_PW_*)와 서비스 토큰도 함께 생성
 docker compose up -d --build
 ./scripts/gen_audio.sh                 # 상담 대화 TTS 음원 생성 (최초 1회)
 docker exec ollama ollama pull qwen2.5:0.5b      # 통화 요약 (최초 1회)
@@ -97,6 +100,7 @@ docker exec voicebot python -m voicebot.route_eval   # 오케스트레이터 분
 ./scripts/call.sh                      # 1콜 (상담 대화 76초)
 CPS=4 ./scripts/call.sh 4 4            # 동시 4콜
 python3 scripts/aicc_check.py          # 일일 점검 (종료코드 0/1/2 = OK/WARN/CRIT)
+python3 -m secaudit --live --publish   # 보안 취약점 점검 + Grafana "보안 취약점" 갱신, 상세 http://localhost:8120 (종료코드 0/1/2)
 python3 scripts/loadtest.py 1,2,3,4,6  # 용량 측정 -> docs/capacity_raw.md
 python3 scripts/drill.py pbx|stt|loss|crm|legacy  # 장애 훈련 + 타임라인
 python3 scripts/crm_replay.py [YYYYMMDD]   # CRM 장애 중 누락된 상담이력 재적재 + 평문 녹취 암호화 (멱등)
@@ -120,10 +124,10 @@ docker logs -f stt | grep -vE "httpx"           # 포크/인식 결과/지연
 curl -s localhost:8080/healthz                    # STT 상태 (ASR 로딩, PBX 별 ARI 연결)
 ls recordings/$(date +%Y%m%d)/                    # 녹취(*.wav.enc 암호화) + 전사(JSON, 마스킹본)
 curl -s localhost:8090/actuator/health            # CRM API + Oracle 연결
-curl -s localhost:8090/api/crm/cutover-readiness  # NEXTGEN 전환 게이트 (SHADOW 일치율)
+source .env; curl -s -H "Authorization: Bearer $CRM_TOKEN_OPS" localhost:8090/api/crm/cutover-readiness  # NEXTGEN 전환 게이트 (SHADOW 일치율)
 
 # K8s (kind) — crm-api 를 K8s 에도 배포 (http://localhost:8091, compose 판 8090 과 같은 Oracle 공유)
-kind create cluster --config k8s/kind-config.yaml && docker network connect --ip 10.10.2.80 mini-aicc_core_net aicc-control-plane
+sed "s#__REPO__#$PWD#" k8s/kind-config.yaml | kind create cluster --config - && docker network connect --ip 10.10.2.80 mini-aicc_core_net aicc-control-plane
 ./scripts/ci_local.sh --deploy                    # CI(테스트·C 전문·매니페스트) 통과 시 배포
 ./scripts/k8s_deploy.sh v9                        # 배포: 롤아웃 게이트 + 스모크 + 실패 시 자동 롤백
 ./scripts/k8s_deploy.sh v10 --fault db            # 장애 릴리스 재현 (crash | db) -> 자동 롤백

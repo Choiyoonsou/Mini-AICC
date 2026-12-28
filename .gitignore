@@ -15,3 +15,8 @@ __pycache__/
 *.pyc
 .venv/
 
+
+# 보안 점검 보고서 (취약 위치 목록이라 공개 저장소에 올리지 않음)
+secaudit-report.html
+secaudit-out/*
+!secaudit-out/.gitkeep

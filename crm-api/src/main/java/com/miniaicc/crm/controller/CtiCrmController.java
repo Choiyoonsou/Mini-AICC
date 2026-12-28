@@ -13,7 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
-import java.nio.file.Path;
+import java.security.Principal;
 import java.util.*;
 
 @RestController
@@ -41,6 +41,12 @@ public class CtiCrmController {
         this.ctiCallsCounter = Counter.builder("aicc_cti_calls_total")
                 .description("CTI 착신 처리 건수")
                 .register(registry);
+    }
+
+    /** 로그인한 사용자 (화면 표시용) */
+    @GetMapping("/me")
+    public Map<String, Object> me(Principal who) {
+        return Map.of("name", who.getName());
     }
 
     // ---------------- CTI Agent State & ACD ----------------
@@ -140,6 +146,7 @@ public class CtiCrmController {
         String callId = String.valueOf(body.get("call_id"));
         double duration = Double.parseDouble(String.valueOf(body.getOrDefault("duration_sec", "0")));
         String recording = String.valueOf(body.getOrDefault("recording", ""));
+        if (!recording.isBlank()) recording = crypto.safePath(recording).toString();   // 녹취 폴더 밖이면 400
 
         List<String> lines = jdbc.queryForList(
                 "SELECT TEXT_MASKED FROM TB_UTTERANCE WHERE CALL_ID = ? ORDER BY T_START", String.class, callId);
@@ -163,9 +170,9 @@ public class CtiCrmController {
 
         // 통화 종료 시 자동 AES-256-GCM 암호화 시도
         boolean encrypted = false;
-        if (recording != null && recording.endsWith(".wav")) {
+        if (recording.endsWith(".wav")) {
             try {
-                crypto.encryptRecording(callId, Path.of(recording), "system-auto");
+                crypto.encryptRecording(callId, recording, "system-auto");
                 encrypted = true;
             } catch (Exception e) {
                 log.warn("Auto-encrypt skipped for call {}: {}", callId, e.getMessage());
@@ -226,11 +233,8 @@ public class CtiCrmController {
     public Map<String, Object> encryptPartialRecording(@RequestBody Map<String, Object> body) {
         String callId = String.valueOf(body.get("call_id"));
         String recording = String.valueOf(body.getOrDefault("recording", ""));
-        if (!recording.startsWith("/recordings/") || !recording.endsWith(".wav") || recording.contains("..")) {
-            return Map.of("ok", false, "reason", "invalid path");
-        }
         try {
-            crypto.encryptRecording(callId, Path.of(recording), "system-auto");
+            crypto.encryptRecording(callId, recording, "system-auto");
             return Map.of("ok", true);
         } catch (Exception e) {
             log.warn("partial recording encrypt failed call={} : {}", callId, e.getMessage());
@@ -247,9 +251,9 @@ public class CtiCrmController {
 
     /** 전환 모드 변경. NEXTGEN 은 전환 게이트 통과 필요 (force=true 는 감사로그에 FORCED 로 남음) */
     @PostMapping("/crm/mode")
-    public ResponseEntity<Map<String, Object>> setMode(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<Map<String, Object>> setMode(@RequestBody Map<String, Object> body, Principal who) {
         Map<String, Object> r = billing.setMode(String.valueOf(body.get("mode")),
-                String.valueOf(body.getOrDefault("actor", "ops_admin")),
+                who.getName(),
                 Boolean.parseBoolean(String.valueOf(body.getOrDefault("force", "false"))));
         return ResponseEntity.status(Boolean.TRUE.equals(r.get("changed")) ? 200 : 409).body(r);
     }
@@ -261,9 +265,8 @@ public class CtiCrmController {
 
     /** 레거시 vs Oracle 전수 대사. fix=true 면 원장 기준으로 보정 */
     @PostMapping("/crm/reconcile")
-    public Map<String, Object> reconcile(@RequestParam(defaultValue = "false") boolean fix,
-                                         @RequestParam(defaultValue = "ops_admin") String actor) {
-        return billing.reconcile(fix, actor);
+    public Map<String, Object> reconcile(@RequestParam(defaultValue = "false") boolean fix, Principal who) {
+        return billing.reconcile(fix, who.getName());
     }
 
     @GetMapping("/crm/customer/{phone}")
@@ -274,9 +277,9 @@ public class CtiCrmController {
     }
 
     @PostMapping("/crm/customer/{phone}/card")
-    public ResponseEntity<Map<String, Object>> updateCard(@PathVariable String phone, @RequestBody Map<String, String> body) {
-        Map<String, Object> r = billing.updateCard(phone, body.get("cardNumber"), body.get("callId"),
-                body.getOrDefault("actor", "agent1"));
+    public ResponseEntity<Map<String, Object>> updateCard(@PathVariable String phone, @RequestBody Map<String, String> body,
+                                                          Principal who) {
+        Map<String, Object> r = billing.updateCard(phone, body.get("cardNumber"), body.get("callId"), who.getName());
         return ResponseEntity.status(Boolean.TRUE.equals(r.get("ok")) ? 200 : 503).body(r);
     }
 
@@ -285,8 +288,8 @@ public class CtiCrmController {
      * 최근 10분 실패 3회 이상이면 잠금 -> 무차별 대입 방지. 성공/실패/잠금 모두 감사로그.
      */
     @PostMapping("/crm/customer/{phone}/verify")
-    public Map<String, Object> verifyCustomer(@PathVariable String phone, @RequestBody Map<String, String> body) {
-        String actor = body.getOrDefault("actor", "voicebot");
+    public Map<String, Object> verifyCustomer(@PathVariable String phone, @RequestBody Map<String, String> body, Principal who) {
+        String actor = who.getName();
         String callId = body.getOrDefault("callId", "");
         String birth = body.getOrDefault("birth", "");
         Integer fails = jdbc.queryForObject(
@@ -348,8 +351,8 @@ public class CtiCrmController {
 
     // ---------------- Recording Security & Playback ----------------
     @GetMapping("/recordings/{callId}/play")
-    public ResponseEntity<byte[]> playRecording(@PathVariable String callId,
-                                                @RequestParam(defaultValue = "agent1") String actor) throws Exception {
+    public ResponseEntity<byte[]> playRecording(@PathVariable String callId, Principal who) throws Exception {
+        String actor = who.getName();
         if (!crypto.authorize(callId, actor)) {
             return ResponseEntity.status(403).build();
         }
@@ -361,7 +364,7 @@ public class CtiCrmController {
         }
         byte[] wav;
         try {
-            wav = crypto.decryptRecording(callId, Path.of(pathStr), actor);
+            wav = crypto.decryptRecording(callId, pathStr, actor);
         } catch (SecurityException e) {
             return ResponseEntity.status(409).build();     // 무결성 실패: 재생 거부 (감사로그 기록됨)
         }
@@ -369,6 +372,13 @@ public class CtiCrmController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + callId + ".wav\"")
                 .contentType(MediaType.parseMediaType("audio/wav"))
                 .body(wav);
+    }
+
+    /** 녹취 폴더 밖 경로 등 잘못된 입력 */
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, Object>> badRequest(IllegalArgumentException e) {
+        log.warn("bad request: {}", e.getMessage());
+        return ResponseEntity.badRequest().body(Map.of("error", "invalid request"));
     }
 
     // ---------------- Oracle Index / Execution Plan Verification ----------------

@@ -123,6 +123,7 @@ services:
       STORE_RAW_TEXT: ${STORE_RAW_TEXT:-0}
       ARI_NODES: pbx1=http://10.10.2.30:8088,pbx2=http://10.10.2.31:8088
       CRM_URL: ${CRM_URL-http://10.10.2.72:8090}   # Java CTI/CRM 웹훅 (비우면 연동 off)
+      CRM_TOKEN: ${CRM_TOKEN_STT:?./scripts/init_env.sh 실행 필요}
       TZ: Asia/Seoul
     volumes:
       - ./stt/app:/srv/app:ro          # 코드 수정 시 재빌드 없이 restart 로 반영
@@ -211,6 +212,18 @@ services:
     ports: ["127.0.0.1:3000:3000"]
     networks:
       core_net: { ipv4_address: 10.10.2.61 }
+    restart: unless-stopped
+
+  secaudit:                               # 보안 점검 결과 제공 (점검은 호스트에서: python3 -m secaudit --live --publish)
+    image: mini-aicc-stt                  # 이미지 재사용. 저장소·.env 는 넘기지 않고 결과 폴더만 읽기 전용으로 마운트
+    container_name: secaudit
+    command: ["python", "-m", "http.server", "8120", "--directory", "/out"]
+    user: "65534:65534"
+    volumes:
+      - ./secaudit-out:/out:ro
+    ports: ["127.0.0.1:8120:8120"]                 # 상세 보고서 http://localhost:8120
+    networks:
+      core_net: { ipv4_address: 10.10.2.66 }
     restart: unless-stopped
 
   loki:
@@ -323,6 +336,7 @@ services:
       ASR_URL: http://10.10.2.40:8080/api/asr
       TTS_URL: http://10.10.2.46:8100
       CRM_URL: http://10.10.2.72:8090
+      CRM_TOKEN: ${CRM_TOKEN_BOT:?./scripts/init_env.sh 실행 필요}
       LLM_URL: ${LLM_API_URL-http://10.10.2.73:11434}
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:0.5b}
       NLU_MODEL: ${BOT_LLM_MODEL:-exaone3.5:2.4b}   # 의도 분류 + 안내 답변 (모델 하나로 통합, 한국어 특화 · Q4)
@@ -348,6 +362,12 @@ services:
       ORACLE_USER: AICC
       ORACLE_PASS: ${AICC_DB_PASSWORD}
       RECORDING_AES_KEY: ${RECORDING_AES_KEY:?.env 에 RECORDING_AES_KEY 필요}
+      CRM_PW_AGENT: ${CRM_PW_AGENT:?./scripts/init_env.sh 실행 필요}
+      CRM_PW_QA: ${CRM_PW_QA:?./scripts/init_env.sh 실행 필요}
+      CRM_PW_OPS: ${CRM_PW_OPS:?./scripts/init_env.sh 실행 필요}
+      CRM_TOKEN_STT: ${CRM_TOKEN_STT:?./scripts/init_env.sh 실행 필요}
+      CRM_TOKEN_BOT: ${CRM_TOKEN_BOT:?./scripts/init_env.sh 실행 필요}
+      CRM_TOKEN_OPS: ${CRM_TOKEN_OPS:?./scripts/init_env.sh 실행 필요}
       LEGACY_HOST: 10.10.2.71                      # C 레거시 데몬 (TCP 고정길이 전문)
       LLM_API_URL: ${LLM_API_URL-http://10.10.2.73:11434}   # 비우면 LLM 비활성
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:0.5b}

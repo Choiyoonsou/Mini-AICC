@@ -11,4 +11,5 @@ data:
   LLM_API_URL: http://10.10.2.73:11434
   LLM_MODEL: qwen2.5:0.5b
   TZ: Asia/Seoul
+  SESSION_COOKIE: CRMSESSION_K8S
   JAVA_OPTS: -Xms128m -Xmx256m -XX:+ExitOnOutOfMemoryError

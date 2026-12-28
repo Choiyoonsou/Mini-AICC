@@ -18,7 +18,8 @@ log = logging.getLogger("stt.crm")
 
 
 class CrmSink:
-    def __init__(self, base_url: str, maxsize: int = 1000):
+    def __init__(self, base_url: str, token: str = "", maxsize: int = 1000):
+        self.headers = {"Authorization": f"Bearer {token}"} if token else {}
         self.base = base_url.rstrip("/")
         self.q: asyncio.Queue = asyncio.Queue(maxsize=maxsize)
         self.open_until = 0.0
@@ -43,7 +44,7 @@ class CrmSink:
             return
         log.info("CRM webhook -> %s", self.base)
         timeout = aiohttp.ClientTimeout(total=3, connect=1)
-        async with aiohttp.ClientSession(timeout=timeout) as s:
+        async with aiohttp.ClientSession(timeout=timeout, headers=self.headers) as s:
             while True:
                 event, payload = await self.q.get()
                 metrics.CRM_QUEUE.set(self.q.qsize())
@@ -66,4 +67,4 @@ class CrmSink:
                         log.warning("CRM circuit OPEN 30s - 이벤트는 버리고 STT 는 계속 동작")
 
 
-sink = CrmSink(config.CRM_URL)
+sink = CrmSink(config.CRM_URL, config.CRM_TOKEN)
