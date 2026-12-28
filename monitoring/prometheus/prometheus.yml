@@ -25,6 +25,10 @@ scrape_configs:
     static_configs: [{ targets: ["10.10.2.72:8090"] }]
   - job_name: legacy                      # C 데몬 자체 구현 메트릭 소켓
     static_configs: [{ targets: ["10.10.2.71:7001"] }]
+  - job_name: secaudit                    # 보안 점검 결과 (정적 파일이라 Content-Type 이 없음 -> 형식 명시)
+    scrape_interval: 15s
+    fallback_scrape_protocol: PrometheusText0.0.4
+    static_configs: [{ targets: ["10.10.2.66:8120"] }]
   - job_name: cadvisor                    # 컨테이너 CPU/메모리
     static_configs: [{ targets: ["10.10.2.63:8080"] }]
     metric_relabel_configs:

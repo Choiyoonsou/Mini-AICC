@@ -224,7 +224,49 @@ ts("LLM 요약 (qwen2.5 0.5B, CPU)",
    overrides=[color_override("요약 p95", S1), color_override("대기 건수", S2), color_override("STT 우선 지연(5분)", S3)],
    desc="진행 중 통화가 STT 용량(2) 이상이면 요약을 미룸 (LLM 연속 부하 시 STT p95 4.2s -> 5.7s, SLO 초과 실측)")
 
-# ---------------------------------------------------------------- 7. 알람 / 로그
+# ---------------------------------------------------------------- 7. 보안 취약점 (secaudit)
+y += 8
+row("보안 취약점 (secaudit)", y)
+y += 1
+SEV = [("치명", "critical", CRIT), ("높음", "high", S2), ("중간", "medium", WARN), ("낮음", "low", S1)]
+for i, (ko, sev, color) in enumerate(SEV):
+    stat(f"취약 · {ko}", f'max(aicc_secaudit_findings{{severity="{sev}"}})', i * 2, y, w=2,
+         thresholds=[{"color": GOOD, "value": None}, {"color": color, "value": 1}],
+         desc="코드·설정 점검에서 취약으로 판정된 항목 수")
+stat("마지막 점검 후 경과", "time() - max(aicc_secaudit_last_run_seconds)", 0, y + 4, w=8, h=3, unit="s", decimals=0,
+     thresholds=[{"color": GOOD, "value": None}, {"color": WARN, "value": 86400}],
+     desc="점검은 자동 실행되지 않음. 갱신: python3 -m secaudit --live --publish")
+panels.append({
+    "id": pid(), "type": "bargauge", "title": "구간별 위험 점수", "datasource": PROM,
+    "description": "취약 항목 가중치 합 (치명 10, 높음 6, 중간 3, 낮음 1)",
+    "gridPos": {"x": 0, "y": y + 7, "w": 8, "h": 9},
+    "targets": [{"refId": "A", "expr": "sort_desc(max by (zone) (aicc_secaudit_zone_score))", "instant": True, "legendFormat": "{{zone}}"}],
+    "fieldConfig": {"defaults": {"min": 0, "color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": [
+        {"color": GOOD, "value": None}, {"color": WARN, "value": 1}, {"color": S2, "value": 10}, {"color": CRIT, "value": 20}]}},
+        "overrides": []},
+    "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": True,
+                "reduceOptions": {"calcs": ["lastNotNull"]}},
+})
+panels.append({
+    "id": pid(), "type": "table", "title": "취약 항목 (LIVE = 실행 중인 서비스에서 확인)", "datasource": PROM,
+    "gridPos": {"x": 8, "y": y, "w": 16, "h": 16},
+    "links": [{"title": "상세 보고서", "url": "http://localhost:8120", "targetBlank": True}],
+    "targets": [{"refId": "A", "expr": "sort_desc(aicc_secaudit_finding)", "instant": True, "format": "table"}],
+    "transformations": [{"id": "organize", "options": {
+        "excludeByName": {"Time": True, "Value": True, "__name__": True, "instance": True, "job": True},
+        "indexByName": {"severity": 0, "zone": 1, "id": 2, "title": 3, "where": 4, "fix": 5},
+        "renameByName": {"severity": "등급", "zone": "구간", "id": "번호", "title": "취약점", "where": "위치", "fix": "조치"}}}],
+    "fieldConfig": {"defaults": {}, "overrides": [
+        {"matcher": {"id": "byName", "options": "등급"}, "properties": [
+            {"id": "custom.width", "value": 70}, {"id": "custom.cellOptions", "value": {"type": "color-text"}},
+            {"id": "mappings", "value": [{"type": "value", "options": {s: {"text": k, "color": c} for k, s, c in SEV}}]}]},
+        {"matcher": {"id": "byName", "options": "번호"}, "properties": [{"id": "custom.width", "value": 80}]},
+        {"matcher": {"id": "byName", "options": "구간"}, "properties": [{"id": "custom.width", "value": 170}]}]},
+    "options": {"showHeader": True},
+})
+y += 8
+
+# ---------------------------------------------------------------- 8. 알람 / 로그
 y += 8
 row("알람 · 로그", y)
 y += 1

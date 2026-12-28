@@ -1,6 +1,9 @@
-"""결과 출력: 터미널 / HTML(단일 파일)"""
+"""결과 출력: 터미널 / HTML(단일 파일) / Prometheus 지표(대시보드용)"""
+import os
 import time
 from html import escape
+
+from pathlib import Path
 
 from .core import OK, SEV_KO, SKIP, UNKNOWN, VULN, WEIGHT, ZONES
 
@@ -82,3 +85,36 @@ def html(results, zs):
             f'<title>mini AICC 보안 점검</title><style>{CSS}</style></head><body><main><h1>{e(headline(results, zs))}</h1>'
             f'<p class="mut">{time.strftime("%Y-%m-%d %H:%M")} · 점수 = 취약 항목 합계 (치명 10, 높음 6, 중간 3, 낮음 1)</p>'
             f'<h2>구간별 위험 점수</h2>{rows}<h2>점검 항목</h2>{items}</main></body></html>')
+
+
+def prom(results, zs):
+    """Prometheus 텍스트 형식"""
+    def line(name, value, **labels):
+        q = ",".join('%s="%s"' % (k, str(v).replace("\\", "\\\\").replace('"', '\\"').replace("\n", " ")) for k, v in labels.items())
+        return f"{name}{{{q}}} {value}" if q else f"{name} {value}"
+
+    out = ["# TYPE aicc_secaudit_zone_score gauge"]
+    out += [line("aicc_secaudit_zone_score", z["score"], zone=z["name"]) for z in zs]
+    static = [r for r in results if not r["live"]]
+    out.append("# TYPE aicc_secaudit_findings gauge")
+    out += [line("aicc_secaudit_findings", sum(r["status"] == VULN and r["severity"] == s for r in static), severity=s) for s in WEIGHT]
+    out.append("# TYPE aicc_secaudit_checks gauge")
+    out += [line("aicc_secaudit_checks", sum(r["status"] == s for r in static), status=s) for s in (VULN, OK, UNKNOWN)]
+    out.append("# TYPE aicc_secaudit_finding gauge")         # 취약 항목 1건 = 1줄, 값 = 가중치 (표 정렬용)
+    for r in results:
+        if r["status"] == VULN:
+            where = ", ".join("/".join(w.split("/")[-2:]) for w in r["where"][:2]) + (f" 외 {len(r['where']) - 2}곳" if len(r["where"]) > 2 else "")
+            out.append(line("aicc_secaudit_finding", WEIGHT[r["severity"]], id=r["id"], zone=NAME[r["zone"]], severity=r["severity"],
+                            title=r["title"], where=where or "실행 중인 서비스", fix=r["fix"]))
+    out += ["# TYPE aicc_secaudit_last_run_seconds gauge", line("aicc_secaudit_last_run_seconds", int(time.time()))]
+    return "\n".join(out) + "\n"
+
+
+def publish(directory, results, zs):
+    """대시보드용 파일 갱신. 수집 도중 반쯤 쓰인 파일을 읽지 않도록 원자적으로 교체"""
+    d = Path(directory)
+    d.mkdir(exist_ok=True)
+    for name, body in (("metrics", prom(results, zs)), ("index.html", html(results, zs))):
+        tmp = d / (name + ".tmp")
+        tmp.write_text(body, encoding="utf-8")
+        os.replace(tmp, d / name)

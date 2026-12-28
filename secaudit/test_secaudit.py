@@ -108,7 +108,7 @@ class RuleTest(unittest.TestCase):
         zs = core.zones(res)
         for line in (self.tmp / "pbx/ari.conf").read_text(encoding="utf-8").splitlines():
             if line.startswith("password="):
-                self.assertNotIn(line.split("=", 1)[1], report.text(res, zs, True) + report.html(res, zs))
+                self.assertNotIn(line.split("=", 1)[1], report.text(res, zs, True) + report.html(res, zs) + report.prom(res, zs))
 
 
 if __name__ == "__main__":

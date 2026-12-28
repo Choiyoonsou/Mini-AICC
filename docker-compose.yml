@@ -213,6 +213,18 @@ services:
       core_net: { ipv4_address: 10.10.2.61 }
     restart: unless-stopped
 
+  secaudit:                               # 보안 점검 결과 제공 (점검은 호스트에서: python3 -m secaudit --live --publish)
+    image: mini-aicc-stt                  # 이미지 재사용. 저장소·.env 는 넘기지 않고 결과 폴더만 읽기 전용으로 마운트
+    container_name: secaudit
+    command: ["python", "-m", "http.server", "8120", "--directory", "/out"]
+    user: "65534:65534"
+    volumes:
+      - ./secaudit-out:/out:ro
+    ports: ["127.0.0.1:8120:8120"]                 # 상세 보고서 http://localhost:8120
+    networks:
+      core_net: { ipv4_address: 10.10.2.66 }
+    restart: unless-stopped
+
   loki:
     image: grafana/loki:3.4.2
     container_name: loki
