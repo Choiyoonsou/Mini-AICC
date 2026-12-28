@@ -13,19 +13,22 @@ import json
 import time
 import urllib.request
 
+import crm_auth
+
 ap = argparse.ArgumentParser()
 ap.add_argument("--url", default="http://localhost:8091")
 ap.add_argument("--seconds", type=int, default=60)
 ap.add_argument("--rps", type=int, default=20)
 ap.add_argument("--path", default="/api/crm/calls")
 args = ap.parse_args()
+AUTH = crm_auth.headers()
 
 
 def one():
     t = time.time()
     try:
         # 버전 확인과 실제 기능(DB) 호출을 같은 연결 정책으로 (keep-alive 없이 매번 새 연결 = 상담원 브라우저 다수와 유사)
-        with urllib.request.urlopen(args.url + args.path, timeout=5) as r:
+        with urllib.request.urlopen(urllib.request.Request(args.url + args.path, headers=AUTH), timeout=5) as r:
             r.read()
             code = r.status
         with urllib.request.urlopen(args.url + "/actuator/info", timeout=5) as r:

@@ -7,10 +7,11 @@ nodes:
   - role: control-plane
     extraPortMappings:
       - containerPort: 30090      # crm-api NodePort
+        listenAddress: "127.0.0.1"   # 없으면 0.0.0.0 = 같은 와이파이에 노출 (클러스터 재생성 시 적용)
         hostPort: 8091            # http://localhost:8091 (compose 판 crm-api 는 8090 그대로)
         protocol: TCP
     extraMounts:
-      - hostPath: /home/mz/Desktop/mini_AICC/recordings   # STT 가 쓰는 녹취 디렉터리 공유
+      - hostPath: __REPO__/recordings   # __REPO__ 는 생성 명령(README)이 저장소 경로로 바꿈   # STT 가 쓰는 녹취 디렉터리 공유
         containerPath: /recordings
     kubeadmConfigPatches:
       # 호스트가 cgroup v1 (Ubuntu 20.04) -> 최신 kubelet 은 기본적으로 기동 거부. 실습 환경 한정 우회

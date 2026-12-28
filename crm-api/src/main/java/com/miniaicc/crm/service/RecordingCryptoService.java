@@ -39,6 +39,7 @@ public class RecordingCryptoService {
     private final SecretKeySpec keySpec;
     private final String keyId;
     private final boolean deletePlain;
+    private final Path baseDir;
     private final Set<String> allowedActors;
     private final JdbcTemplate jdbc;
     private final MeterRegistry registry;
@@ -48,6 +49,7 @@ public class RecordingCryptoService {
             @Value("${aicc.recordings.aes-key-base64}") String keyBase64,
             @Value("${aicc.recordings.key-id:k1}") String keyId,
             @Value("${aicc.recordings.delete-plain:true}") boolean deletePlain,
+            @Value("${aicc.recordings.dir:/recordings}") String dir,
             @Value("${aicc.recordings.allowed-actors:agent1,qa_supervisor}") String allowed,
             JdbcTemplate jdbc, MeterRegistry registry) {
         byte[] raw = Base64.getDecoder().decode(keyBase64.trim());
@@ -57,13 +59,36 @@ public class RecordingCryptoService {
         this.keySpec = new SecretKeySpec(raw, "AES");
         this.keyId = keyId;
         this.deletePlain = deletePlain;
+        this.baseDir = Path.of(dir).toAbsolutePath().normalize();
         this.allowedActors = Arrays.stream(allowed.split(",")).map(String::trim)
                 .filter(s -> !s.isEmpty()).collect(Collectors.toUnmodifiableSet());
         this.jdbc = jdbc;
         this.registry = registry;
     }
 
-    public Path encryptRecording(String callId, Path wavPath, String actor) throws Exception {
+    /**
+     * 녹취 폴더 안의 .wav / .wav.enc 만 허용. 경로는 외부에서 들어오므로 저장할 때와 읽을 때 모두 확인한다.
+     * '..' 뿐 아니라 심볼릭 링크로 폴더를 벗어나는 경우도 막는다.
+     */
+    public Path safePath(String raw) {
+        try {
+            Path p = Path.of(raw).normalize();
+            boolean ok = p.startsWith(baseDir) && (raw.endsWith(".wav") || raw.endsWith(".wav.enc"));
+            if (ok && Files.exists(p)) {
+                ok = p.toRealPath().startsWith(baseDir.toRealPath());
+            }
+            if (ok) return p;
+        } catch (java.nio.file.InvalidPathException | java.io.IOException e) {
+            log.debug("recording path rejected", e);
+        }
+        throw new IllegalArgumentException("recording path outside " + baseDir);
+    }
+
+    public Path encryptRecording(String callId, String rawPath, String actor) throws Exception {
+        Path wavPath = safePath(rawPath);
+        if (!rawPath.endsWith(".wav")) {
+            throw new IllegalArgumentException("not a plain wav");
+        }
         if (!Files.exists(wavPath)) {
             throw new IllegalArgumentException("Recording file not found: " + wavPath);
         }
@@ -107,7 +132,8 @@ public class RecordingCryptoService {
         return ok;
     }
 
-    public byte[] decryptRecording(String callId, Path path, String actor) throws Exception {
+    public byte[] decryptRecording(String callId, String rawPath, String actor) throws Exception {
+        Path path = safePath(rawPath);
         byte[] data;
         if (path.toString().endsWith(".enc")) {
             ByteBuffer in = ByteBuffer.wrap(Files.readAllBytes(path));

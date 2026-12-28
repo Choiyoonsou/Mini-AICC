@@ -33,16 +33,33 @@ def judge(code, vulnerable, blocked, what):
     raise Unknown(f"{what} → HTTP {code}, 판정 불가")
 
 
+def each_crm(path, vulnerable, what):
+    """compose 판(8090)과 K8s 판(8091)을 모두 확인: 한쪽만 고치면 다른 쪽이 구멍으로 남는다"""
+    codes = {}
+    for port in (8090, 8091):
+        try:
+            codes[port] = status(port, "GET", path)
+        except Unknown:
+            pass
+    if not codes:
+        raise Unknown("CRM 응답 없음 (서비스 꺼짐)")
+    detail = f"{what} → " + ", ".join(f":{p} HTTP {c}" for p, c in codes.items())
+    if vulnerable in codes.values():
+        return True, detail, []
+    if set(codes.values()) <= {401, 403}:
+        return False, detail + " 차단", []
+    raise Unknown(detail + ", 판정 불가")
+
+
 @rule("LIVE-01", "crm", "critical", "[실측] 인증 없이 상담 이력 조회", "CRM-01 확인", "CRM-01 참고", live=True)
 def live_crm(_):
-    return judge(status(8090, "GET", "/api/crm/calls"), 200, (401, 403), "로그인 없이 GET /api/crm/calls")
+    return each_crm("/api/crm/calls", 200, "로그인 없이 GET /api/crm/calls")
 
 
 @rule("LIVE-02", "crm", "critical", "[실측] 수행자 이름만 바꿔 녹취 권한 통과", "CRM-02 확인", "CRM-02 참고", live=True)
 def live_actor(_):
-    # 없는 통화라 권한이 막히면 403, 통과하면 404 (녹취 파일에는 닿지 않는다)
-    code = status(8090, "GET", "/api/recordings/secaudit-none/play?actor=qa_supervisor")
-    return judge(code, 404, (401, 403), "actor=qa_supervisor 로 청취 요청")
+    # 없는 통화라 권한이 막히면 401/403, 통과하면 404 (녹취 파일에는 닿지 않는다)
+    return each_crm("/api/recordings/secaudit-none/play?actor=qa_supervisor", 404, "actor=qa_supervisor 로 청취 요청")
 
 
 @rule("LIVE-03", "stt", "high", "[실측] 외부 사이트에서 전사 화면 연결", "STT-01 확인", "STT-01 참고", live=True)
@@ -60,3 +77,27 @@ def live_console(_):
     # 없는 시나리오라 실행되는 것은 없다. 404 = 요청이 명령 처리부까지 도달했다는 뜻
     code = status(8000, "POST", "/api/scenario/secaudit_probe", {"Origin": EVIL, "Content-Length": "0"})
     return judge(code, 404, (401, 403), "외부 Origin 으로 POST /api/scenario")
+
+
+@rule("LIVE-06", "ops", "high", "[실측] 관리 포트 외부 노출", "OPS-05 확인",
+      "8091 은 kind 클러스터를 다시 만들어야 바뀐다 (k8s/kind-config.yaml 의 listenAddress)", live=True)
+def live_ports(_):
+    ours = {3000, 8000, 8080, 8090, 8091, 8110, 8120, 9091, 1521}
+    seen, exposed = set(), set()
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            rows = open(name).read().splitlines()[1:]
+        except OSError:
+            continue
+        for row in rows:
+            f = row.split()
+            addr, port = f[1].split(":")
+            if f[3] == "0A" and int(port, 16) in ours:                 # 0A = LISTEN
+                seen.add(int(port, 16))
+                if not int(addr, 16):                                  # 0.0.0.0 / ::
+                    exposed.add(int(port, 16))
+    if not seen:
+        raise Unknown("열린 포트 없음 (서비스 꺼짐)")
+    if exposed:
+        return True, "모든 네트워크에 열린 포트: " + ", ".join(map(str, sorted(exposed))), []
+    return False, f"포트 {len(seen)}개 모두 이 PC 에서만 접속 가능", []

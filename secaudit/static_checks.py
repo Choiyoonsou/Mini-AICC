@@ -3,7 +3,10 @@ import re
 import subprocess
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    raise SystemExit("PyYAML 이 필요합니다: pip install pyyaml")
 
 from .core import Source, Unknown, rule
 
@@ -39,7 +42,8 @@ def compose_line(root, service):
 
 
 def py_auth_or_origin(src):
-    return src.has(r"[\"']Origin[\"']|[\"']Authorization[\"']|middlewares\s*=")
+    """들어오는 요청의 헤더를 검사하는가. 다른 서비스로 보내는 Authorization 헤더는 인증이 아니다"""
+    return src.has(r"\.headers(?:\.get\(|\[)\s*[\"'](?:Origin|Authorization)[\"']|middlewares\s*=")
 
 
 # ------------------------------------------------------------------ SBC
@@ -173,10 +177,12 @@ def bot_xss(root):
 def crm_auth(root):
     s = Source(root, CONTROLLER, "c")
     hits = s.need(r'@(?:Get|Post)Mapping\("(?:/crm/customer/\{phone\}|/crm/customer/\{phone\}/card|/crm/mode|/cti/call-end)"\)', "API 경로")
-    guard = False
+    guard = opened = False
     for f in (Path(root) / "crm-api/src/main/java").rglob("*.java"):
         j = Source(root, f.relative_to(root), "c")
         guard = guard or j.has(r"\bSecurityFilterChain\b|extends\s+OncePerRequestFilter|implements\s+HandlerInterceptor")
+        opened = opened or j.has(r"anyRequest\(\)\s*\.permitAll")          # 필터가 있어도 기본이 '허용'이면 인증이 아니다
+    guard = guard and not opened
     n = len(s.find(r"@(?:Get|Post)Mapping\("))
     return not guard, f"엔드포인트 {n}개에 인증 필터 없음" if not guard else "인증 필터 있음", [w for _, w in hits]
 
@@ -196,16 +202,20 @@ def crm_actor(root):
       "저장과 재생 양쪽에서 경로를 정규화하고 /recordings 하위의 .wav/.enc 만 허용", "CWE-22, CWE-73")
 def crm_path(root):
     s = Source(root, CONTROLLER, "c")
-    check = r"\.normalize\(\)|toRealPath\(|startsWith\(\"/recordings/\""
+    c = Source(root, CRYPTO, "c")
+    check = r"\bsafePath\("                    # safePath 자체가 정규화 + 폴더 확인을 하는지도 본다
+    if c.has(r"public Path safePath\("):
+        pos, body = java_method(c, "public Path safePath")
+        if not (re.search(r"\.normalize\(\)", body) and re.search(r"startsWith\(baseDir\)", body) and "toRealPath()" in body):
+            return True, "safePath() 의 폴더 확인이 불완전함", [c.at(pos)]
     where = []
     pos, body = java_method(s, "onCallEnd")
     if not re.search(check, body):
         where.append(s.at(pos + body.index("recording")))
     pos, body = java_method(s, "playRecording")
-    c = Source(root, CRYPTO, "c")
     cpos, cbody = java_method(c, "decryptRecording")
     if not re.search(check, body + cbody):
-        where += [s.at(pos + body.index("Path.of(")), c.at(cpos + cbody.rindex("Files.readAllBytes"))]
+        where += [s.at(pos + body.index("decryptRecording(")), c.at(cpos + cbody.rindex("Files.readAllBytes"))]
     return bool(where), "경로 검증 누락" if where else "저장·재생 모두 경로 검증", where
 
 
@@ -324,7 +334,14 @@ def ports(root):
     ok_prefix = ("127.0.0.1:", "${LAN_IP:-127.0.0.1}:")      # LAN_IP: 휴대폰 데모 입구 (다이제스트 인증)
     bad = [n for n, c in svc.items()
            if any(not (isinstance(p, str) and p.startswith(ok_prefix)) for p in c.get("ports") or [])]
-    return bool(bad), "전체 인터페이스에 노출: " + ", ".join(bad) if bad else "모든 포트가 127.0.0.1 에만 열림", [compose_line(root, n) for n in bad]
+    where = [compose_line(root, n) for n in bad]
+    kind = "k8s/kind-config.yaml"                            # kind 는 listenAddress 가 없으면 0.0.0.0
+    for node in load_yaml(root, kind)[0]["nodes"]:
+        for m in node.get("extraPortMappings") or []:
+            if m.get("listenAddress") != "127.0.0.1":
+                bad.append(f"kind {m['hostPort']}")
+                where.append(Source(root, kind).need(r"hostPort:\s*%s" % m["hostPort"], "hostPort")[0][1])
+    return bool(bad), "전체 인터페이스에 노출: " + ", ".join(bad) if bad else "모든 포트가 127.0.0.1 에만 열림", where
 
 
 @rule("OPS-06", "ops", "low", "컨테이너 root 실행", "앱이 뚫렸을 때 컨테이너 안에서 곧바로 root 권한을 얻는다",

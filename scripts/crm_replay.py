@@ -19,6 +19,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import crm_auth
+
 CRM = "http://localhost:8090"
 ROOT = Path(__file__).resolve().parent.parent / "recordings"
 
@@ -26,11 +28,13 @@ ROOT = Path(__file__).resolve().parent.parent / "recordings"
 def req(method, path, body=None):
     data = json.dumps(body).encode() if body is not None else None
     r = urllib.request.Request(CRM + path, data=data, method=method,
-                               headers={"Content-Type": "application/json"})
+                               headers={"Content-Type": "application/json", **crm_auth.headers()})
     try:
         with urllib.request.urlopen(r, timeout=10) as resp:
             return resp.status, json.load(resp)
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise SystemExit(f"CRM 인증 실패 (HTTP {e.code}) - .env 의 CRM_TOKEN_OPS 확인")
         return e.code, None
 
 

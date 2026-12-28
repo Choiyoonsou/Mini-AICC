@@ -13,6 +13,7 @@ from pathlib import Path
 from . import core, live_checks, report, static_checks  # noqa: F401
 
 REPO = Path(__file__).resolve().parent.parent
+SEC = static_checks.JAVA + "config/SecurityConfig.java"
 CTRL, CRYPTO, PAGE = static_checks.CONTROLLER, static_checks.CRYPTO, static_checks.CRM_PAGE
 DC = "docker-compose.yml"
 V, O = core.VULN, core.OK
@@ -31,10 +32,10 @@ CASES = {
     "BOT-01": (V, [("voicebot/orchestrator.py", "check_answer(raw, doc, question)", "None")]),
     "BOT-02": (O, [("voicebot/main.py", "app = web.Application()", "app = web.Application(middlewares=[auth])")]),
     "BOT-03": (O, [("voicebot/static/index.html", "발신 ${m.caller}`", "발신 ${esc(m.caller)}`")]),
-    "CRM-01": (O, [(CTRL, "@RestController", "class F extends OncePerRequestFilter {}\n@RestController")]),
-    "CRM-02": (O, [(CTRL, "String actor", "Principal actor"), (CTRL, 'body.getOrDefault("actor"', 'who("actor"')]),
-    "CRM-03": (O, [(CTRL, 'if (recording != null && recording.endsWith(".wav"))', 'if (recording.startsWith("/recordings/"))'),
-                   (CRYPTO, "byte[] data;", "path = path.toRealPath();\n        byte[] data;")]),
+    "CRM-01": (V, [(SEC, "anyRequest().denyAll()", "anyRequest().permitAll()")]),
+    "CRM-02": (V, [(CTRL, "playRecording(@PathVariable String callId, Principal who)", "playRecording(@PathVariable String callId, @RequestParam String actor)")]),
+    "CRM-03": (V, [(CRYPTO, "Path path = safePath(rawPath);", "Path path = Path.of(rawPath);"),
+                   (CTRL, "crypto.safePath(recording).toString()", "recording")]),
     "CRM-04": (O, [(PAGE, "onclick=\"selectCall('${c.CALL_ID}')\"", 'data-id="${esc(c.CALL_ID)}"')] + [(PAGE, "${%s.%s%s}" % (v, f, d), "${esc(%s.%s)}" % (v, f))
                    for v in "cr" for f in ("CALL_ID", "CALLER", "PBX_NODE", "PHONE", "ACTOR", "TARGET_ID", "DETAIL")
                    for d in ("", "||'-'", " || '-'", " || phone")]),
@@ -60,7 +61,7 @@ class RuleTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp(prefix="secaudit-"))
-        files = subprocess.check_output(["git", "-C", str(REPO), "ls-files", "-z"]).decode().split("\0")
+        files = subprocess.check_output(["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).decode().split("\0")
         for f in files:
             if f and (REPO / f).is_file() and not f.endswith((".wav", ".png")):
                 (cls.tmp / f).parent.mkdir(parents=True, exist_ok=True)

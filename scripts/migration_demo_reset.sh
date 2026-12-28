@@ -8,7 +8,8 @@ cd "$(dirname "$0")/.."
 source .env
 
 curl -sf -XPOST localhost:8090/api/crm/mode -H 'Content-Type: application/json' \
-  -d '{"mode":"LEGACY","actor":"demo_reset"}' >/dev/null
+  -H @<(printf 'Authorization: Bearer %s' "$CRM_TOKEN_OPS") \
+  -d '{"mode":"LEGACY"}' >/dev/null
 docker exec -i oracle sqlplus -s "AICC/${AICC_DB_PASSWORD}@FREEPDB1" >/dev/null <<'SQL'
 UPDATE TB_CUSTOMER SET ROAMING_FEE = 1100 WHERE PHONE = '01012340003';
 COMMIT;

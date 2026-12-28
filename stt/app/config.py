@@ -15,6 +15,7 @@ ARI_APP = _env("ARI_APP", "mediafork")
 
 # Enterprise Java CRM/CTI 웹훅 (장애가 STT/통화에 영향 주지 않도록 비동기 전송)
 CRM_URL = _env("CRM_URL", "")
+CRM_TOKEN = _env("CRM_TOKEN", "")           # 서비스 토큰 (CRM 이 호출자를 구분)
 
 # 미디어 포크 수신 (Asterisk ExternalMedia -> 여기로 RTP)
 RTP_BIND = _env("RTP_BIND", "0.0.0.0")

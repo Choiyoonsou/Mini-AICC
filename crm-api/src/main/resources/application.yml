@@ -2,6 +2,13 @@ server:
   port: 8090
   # SIGTERM 수신 시 새 요청은 거절하고, 처리 중인 요청은 끝까지 마친 뒤 종료 (K8s 롤링 배포 무중단)
   shutdown: graceful
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        name: ${SESSION_COOKIE:CRMSESSION}     # K8s 판(8091)은 다른 이름: 쿠키는 포트를 구분하지 않아 서로 로그아웃시킨다
+        http-only: true
+        same-site: strict
 
 spring:
   application:
@@ -58,6 +65,14 @@ info:
     pod: ${HOSTNAME:local}
 
 aicc:
+  auth:                                        # 기본값 없음: 빠지면 기동 실패 (scripts/init_env.sh 가 생성)
+    password-agent: ${CRM_PW_AGENT}
+    password-qa: ${CRM_PW_QA}
+    password-ops: ${CRM_PW_OPS}
+    token-stt: ${CRM_TOKEN_STT}
+    token-bot: ${CRM_TOKEN_BOT}
+    token-ops: ${CRM_TOKEN_OPS}
+    frame-ancestors: ${CRM_FRAME_ANCESTORS:'self' http://localhost:8110 http://localhost:8000 http://127.0.0.1:8110 http://127.0.0.1:8000}
   legacy:
     host: ${LEGACY_HOST:10.10.2.71}
     port: ${LEGACY_PORT:7000}

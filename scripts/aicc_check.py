@@ -26,6 +26,8 @@ import subprocess
 import sys
 import urllib.request
 
+import crm_auth
+
 OK, WARN, CRIT = "OK", "WARN", "CRIT"
 results = []
 
@@ -42,9 +44,9 @@ def sh(*cmd, timeout=10):
         return 1, str(e)
 
 
-def http_json(url):
+def http_json(url, headers=None):
     try:
-        return json.load(urllib.request.urlopen(url, timeout=5))
+        return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=5))
     except Exception:
         return None
 
@@ -135,7 +137,7 @@ def check_crm():
     m = http_json("http://localhost:8090/actuator/metrics/hikaricp.connections.pending")
     pend = m["measurements"][0]["value"] if m else -1
     add("CRM", "Oracle 커넥션 풀 대기", OK if pend == 0 else WARN, f"pending={pend:.0f}")
-    m = http_json("http://localhost:8090/api/crm/mode")
+    m = http_json("http://localhost:8090/api/crm/mode", crm_auth.headers())
     if m:
         g = m["readiness"]
         add("CRM", "전환 모드", OK, f"{m['mode']} (NEXTGEN 게이트: 일치율 {g['matchRate']}% / 기준 {g['threshold']}%)")
