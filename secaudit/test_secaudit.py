@@ -36,9 +36,7 @@ CASES = {
     "CRM-02": (V, [(CTRL, "playRecording(@PathVariable String callId, Principal who)", "playRecording(@PathVariable String callId, @RequestParam String actor)")]),
     "CRM-03": (V, [(CRYPTO, "Path path = safePath(rawPath);", "Path path = Path.of(rawPath);"),
                    (CTRL, "crypto.safePath(recording).toString()", "recording")]),
-    "CRM-04": (O, [(PAGE, "onclick=\"selectCall('${c.CALL_ID}')\"", 'data-id="${esc(c.CALL_ID)}"')] + [(PAGE, "${%s.%s%s}" % (v, f, d), "${esc(%s.%s)}" % (v, f))
-                   for v in "cr" for f in ("CALL_ID", "CALLER", "PBX_NODE", "PHONE", "ACTOR", "TARGET_ID", "DETAIL")
-                   for d in ("", "||'-'", " || '-'", " || phone")]),
+    "CRM-04": (V, [(PAGE, "${esc(c.CALLER)}", "${c.CALLER}")]),
     "CRM-05": (V, [(CTRL, 'caller.replaceAll("[^0-9]", "")', "caller")]),
     "CRM-06": (V, [(CRYPTO, 'Cipher.getInstance("AES/GCM/NoPadding")', 'Cipher.getInstance("AES/ECB/PKCS5Padding")')]),
     "CRM-07": (V, [(CTRL, "fails != null && fails >= 3", "false")]),
